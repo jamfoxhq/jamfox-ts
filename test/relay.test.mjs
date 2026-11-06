@@ -832,7 +832,7 @@ describe("connection and ended", () => {
     assert.deepEqual(sends(await page.heard()), []);
   });
 
-  test("the world's end is told once, settles every command waiting, and every send after rejects in its words", async () => {
+  test("the world's end is told once, and every command waiting and every send after rejects in its words", async () => {
     const page = await open({ clock: true });
     await joined(page);
     await page.evaluate(() => {
@@ -867,7 +867,7 @@ describe("connection and ended", () => {
       what: "failed",
       detail: { name: "SendFailed", message, sendFailed: true },
     });
-    assert.deepEqual(told(seen, "echo"), [failed("This game has ended."), failed(message)]);
+    assert.deepEqual(told(seen, "echo"), [failed(message), failed(message)]);
     assert.deepEqual(told(seen, "table"), []);
     assert.deepEqual(
       (await page.heard()).map(({ type }) => type),
