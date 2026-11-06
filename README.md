@@ -35,8 +35,11 @@ For TypeScript, [`client.d.ts`](client.d.ts) declares the global `jamfox` ([Type
 package holding it is `jamfox`, installed from this repository by tag:
 
 ```sh
-npm install --save-dev github:jamfoxhq/jamfox-ts#v0.1.0
+npm install --save-dev github:jamfoxhq/jamfox-ts#v0.1.1
 ```
+
+While this repository is private, npm reads it with your GitHub login: run `gh auth login` and
+`gh auth setup-git` once first.
 
 ## The sandbox
 
@@ -73,7 +76,8 @@ order of the Rust struct's fields. It throws a `TypeError` on a number that is n
 one beyond 2^53 or with a fraction, at any depth, and on an object with a member named by a whole
 number, such as `"0"`, since JavaScript puts those first whatever order they were written in. Opening a stub the page holds gives back the one held, its handlers unchanged.
 `stub.close()` closes it, and the actor hears the player leave; its commands with no reply yet wait
-for the next `open` of that actor, which makes a new stub with new handlers. A page holds at most 16
+for the next `open` of that actor, which makes a new stub with new handlers, and their replies reach
+that stub. A page holds at most 16
 stubs at once, as the servers bound it, and a seventeenth `open` throws.
 
 Each takes every handler at once, because a handler added after an `await` could miss what came
@@ -120,10 +124,9 @@ resolves for all of them, and a `Refused` reply is the page's only sign that a c
 
 `stub.send` resolves with the command's id once the game has handled it: its actor has run the
 command and committed what it did. What comes of it arrives as the actor's messages. A socket that
-closes, or an actor too busy for the command just now or unable to run, does not fail it: the
-client keeps each command until the server replies to it, and each time it opens the stub again, on
-the same socket or the next, sends again under the same id every command to it still without a
-reply, before any newer one. The game runs each once, however often it comes, and `send` settles once the
+closes, or an actor too busy for the command just now or unable to run, does not fail it: a
+command still without a reply is sent again, under the same id and before any newer one, each time
+its stub is open again, on the same socket or the next. The game runs each once, however often it comes, and `send` settles once the
 game has handled it. If the game had handled it already, what the game sent as it did is not sent
 again: the page catches up as on any reconnect, from what the game sends on the connect. A command
 sent while there is no socket, or while its stub waits to be opened again, waits for as long as the
@@ -174,7 +177,8 @@ A stub's `ended` is for good: the game has no such actor. The world's `ended` is
 its `message` is a sentence for the player. It comes from the server when it closes the connection
 for good, for example when another tab takes the player. It comes from the outer page when the
 player signed out, someone else signed in in the same browser, the world is gone, or the page's
-address names nobody. Afterwards every `send` rejects at once. A game's page that
+address names nobody. Every command still waiting, and every `send` after, rejects with that
+sentence. A game's page that
 loads again in the same frame is told the same at once and opens nothing, so a tab whose game was
 taken does not take it back by reloading.
 
@@ -183,7 +187,9 @@ taken does not take it back by reloading.
 [`client.d.ts`](client.d.ts) declares what `client.js` gives a page, `jamfox.join`, `world.open`,
 `stub.send` and `stub.close`, `jamfox.SendFailed`, `jamfox.key`, the handlers' options and the
 `connection` states, for a game written in TypeScript or an editor that reads declarations. It
-declares the global `jamfox` the script defines.
+declares the global `jamfox` the script defines, so a project takes it in by name rather than by
+`import`: `"types": ["jamfox"]` in its `tsconfig.json`, or `/// <reference types="jamfox" />` at the
+top of a file.
 
 ## Licence
 
