@@ -1,0 +1,13 @@
+[package]
+name = "jamfox-client"
+description = "The jamfox browser client, client.js, as a constant, for the servers that serve it to a game's pages"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/jamfoxhq/jamfox-ts"
+publish = false
+
+# A workspace of its own, with its own lock, as every cargo workspace beside the root one is: the
+# root workspace depends on it by path, and leaves it out of its members.
+[workspace]
