@@ -116,7 +116,7 @@
       if (over) return;
       over = { message };
       for (const stub of stubs.values()) stub.stop();
-      transport.close();
+      transport.end(message);
       if (ended) ended({ message });
     };
     const listener = {
@@ -645,7 +645,7 @@
 
   // A page that cannot join: a transport with nothing to open, which says why.
   function unjoinable(why) {
-    return { unjoinable: why, close() {} };
+    return { unjoinable: why, close() {}, end() {} };
   }
 
   // The outer page, over a port of this document's own, which it hands over as it asks to join. It
@@ -746,17 +746,16 @@
           ]);
         });
       },
-      // Closes the stub to `actor`, given one, and the whole connection otherwise.
+      // Closes the stub to `actor`.
       close(actor) {
-        if (actor !== undefined) {
-          if (!closed) port.postMessage({ type: "close", actor });
-          return;
-        }
+        if (!closed) port.postMessage({ type: "close", actor });
+      },
+      // Closes the whole connection, failing each command still waiting with `message`, the
+      // sentence the game ended with, which every later send is failed with too.
+      end(message) {
         closed = true;
         port.close();
-        for (const answered of answers.values()) {
-          answered({ ok: false, message: "This game has ended." });
-        }
+        for (const answered of answers.values()) answered({ ok: false, message });
         answers.clear();
       },
     };
