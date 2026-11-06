@@ -1,0 +1,4 @@
+package-lock.json
+# A build of a game, which jamfox writes into its project's .jamfox/. None belongs here, but a
+# checkout that once held a game here may still have one, which git ignores and so never cleans.
+.jamfox/

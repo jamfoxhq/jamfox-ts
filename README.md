@@ -1,0 +1,191 @@
+# The Jamfox browser client
+
+A Jamfox game's pages run in the player's browser and reach the game's actors, which run on the
+server, through one script, [`client.js`](client.js). Jamfox serves it at `/_jamfox/client.js`, the
+same under `jamfox serve` and in production, so nothing is installed and a page loads it like this:
+
+```html
+<script src="/_jamfox/client.js"></script>
+<script src="game.js"></script>
+```
+
+```js
+const world = jamfox.join({
+  joined: ({ player }) => (me = player), // who this page plays as, before anything else
+  ended: ({ message }) => stay(message), // for good
+});
+const table = world.open("table", "main", {
+  // a stub to the world's actor of type `table`
+  on: { Scene: (scene) => draw(scene) }, // the actor's message kinds
+  replied: ({ id, kind, payload }) => {
+    // the actor's reply to one of this page's commands
+    if (kind === "Refused") say(payload);
+  },
+  connection: (state) => say(state === "reconnecting" ? "reconnecting…" : ""),
+  ended: ({ message }) => stay(message), // for good: the game has no such actor
+});
+const id = await table.send("Roll", { dice: "2d6" }); // its id, once the actor has handled it
+```
+
+`client.js` is a classic script that defines `jamfox`. Load it with a plain script tag, whether the
+game's own scripts are classic or modules. The actors are written with the Rust SDK,
+[`jamfox-rs`](https://github.com/jamfoxhq/jamfox-rs).
+
+For TypeScript, [`client.d.ts`](client.d.ts) declares the global `jamfox` ([Types](#types)). The
+package holding it is `jamfox`, installed from this repository by tag:
+
+```sh
+npm install --save-dev github:jamfoxhq/jamfox-ts#v0.1.0
+```
+
+## The sandbox
+
+A game's page never reaches a server itself. It runs in a frame sandboxed with `allow-scripts`
+alone, so its origin is opaque and it has no cookies, no storage and no access to the page around
+it. That outer page holds the connection to the world and whatever proves who the player is, and
+relays everything by `postMessage` over a `MessagePort` the game's document hands it as it joins.
+The outer page is jamfox.com's `/play/<id>` for a player and `jamfox serve`'s `/` for a developer,
+so a game is tried in the same sandbox it is played in.
+
+Consequences for a game author:
+
+- A page that nothing frames ends at once, saying so.
+- A sandboxed page cannot submit a form, so send from a button's click or another event.
+- A page may be written as modules. Both servers let any origin read a game's files, so the page can
+  import its own modules, `fetch` its own files and stream its own WebAssembly.
+- A worker cannot be started from a URL, because an opaque origin never matches it. Fetch the
+  worker's script and start a classic worker from a blob of it. A module worker from a blob does not
+  start either.
+- Nothing yet stops a page loading another game's scripts or images by tag. Per-version paths and a
+  Content-Security-Policy are planned for that.
+
+## `join` and `open`
+
+A page joins its world once, as it loads, and reaches the world's actors through stubs it opens.
+`join({ joined, ended })` answers the world; a second `join` throws. `world.open(type, key, { on,
+replied, connection, ended })` answers a stub to the world's actor of type `type` with key `key`,
+`actor/<type>.<key>` on the wire: opening it makes or wakes the actor, which hears the player
+arrive. A type is named as `jamfox.toml` names it, 1 to 40 of `a-z`, `0-9` and `-`, starting with a
+letter or a digit, and any other is a `TypeError`. A key is a string of 1 to 64 of `A-Z`, `a-z`,
+`0-9`, `-` and `_`, as an actor sent it the page or as its type writes it: `"7"`, or `jamfox.key([4, 7])` for an actor type that writes its keys
+as JSON, which writes an object's members in the order the page wrote them, which must be the
+order of the Rust struct's fields. It throws a `TypeError` on a number that is not a safe integer,
+one beyond 2^53 or with a fraction, at any depth, and on an object with a member named by a whole
+number, such as `"0"`, since JavaScript puts those first whatever order they were written in. Opening a stub the page holds gives back the one held, its handlers unchanged.
+`stub.close()` closes it, and the actor hears the player leave; its commands with no reply yet wait
+for the next `open` of that actor, which makes a new stub with new handlers. A page holds at most 16
+stubs at once, as the servers bound it, and a seventeenth `open` throws.
+
+Each takes every handler at once, because a handler added after an `await` could miss what came
+first. The outer page's answers arrive after `join` returns, `joined` first, with who the page plays
+as. An option either does not take is a `TypeError` naming it, so a page written for an older
+client fails as it loads rather than silently missing events.
+
+Payloads are MessagePack both ways, as the Rust SDK writes and reads them, and the client holds
+its own codec for it. A message's payload is decoded into plain values before its handler sees it,
+and `send` encodes its value (`null` when there is none):
+
+- **What `send` takes:** plain data, meaning objects (made with `{}` or with no prototype), arrays,
+  strings, numbers, booleans, `null`, `Uint8Array`s, which are bytes, and `BigInt`s that 64 bits
+  hold. A member that is `undefined` is left out, and an element that is `undefined` is `null`, as
+  JSON writes them. Anything else, such as a `Date`, a `Map` or a class instance, makes `send` reject
+  with a `TypeError` and send nothing. A whole number a double holds exactly is written as an
+  integer, and any other number as a float, NaN and the infinities included.
+- **What a handler gets:** the same kinds of value. An integer beyond 2^53 is the nearest double, so
+  a game that needs an exact 64-bit value sends it as a string. Bytes are a `Uint8Array`. A map is an
+  object when its keys are all strings or numbers, a number becoming its text, and a `Map`
+  otherwise. A message that does not decode, such as one holding a MessagePack extension, which no
+  jamfox SDK writes, is skipped with a line on the console.
+
+Any kind an actor picks is safe.
+
+## Replies
+
+Each command carries an eight-byte meta: a tag the document chose at random as it loaded, then the
+command's id, both big-endian. An actor echoes a command's meta in its reply. A message whose meta
+carries this document's tag and an id it gave out goes to its stub's `replied({ id, kind, payload
+})`. Its payload is the value the actor sent, or its bytes when they do not decode, so a reply is
+never skipped. Every other message goes to its stub's `on[kind]`, including a reply to a command
+sent by an earlier document after a reload. A reply to a stub with no `replied` is dropped, never
+handed to `on`. A message from an actor the page holds no stub to is passed over.
+
+An actor built with the SDK refuses a command with a reply of kind `Refused`, whose payload, as
+`replied` and `on` hand it over, is its reason: usually a string, or an object for a struct, but
+any value (`null` for a unit struct or `()`). A `Refused` the client cannot read a reason from,
+from an actor that keeps to no SDK, is skipped as a message, and reaches `replied` as its bytes.
+The game has handled a command it refused or passed over as much as one it carried out, so `send`
+resolves for all of them, and a `Refused` reply is the page's only sign that a command did nothing.
+
+## `send`
+
+`stub.send` resolves with the command's id once the game has handled it: its actor has run the
+command and committed what it did. What comes of it arrives as the actor's messages. A socket that
+closes, or an actor too busy for the command just now or unable to run, does not fail it: the
+client keeps each command until the server replies to it, and each time it opens the stub again, on
+the same socket or the next, sends again under the same id every command to it still without a
+reply, before any newer one. The game runs each once, however often it comes, and `send` settles once the
+game has handled it. If the game had handled it already, what the game sent as it did is not sent
+again: the page catches up as on any reconnect, from what the game sends on the connect. A command
+sent while there is no socket, or while its stub waits to be opened again, waits for as long as the
+game lasts.
+
+Otherwise `send` rejects with a `jamfox.SendFailed`, whose message is a sentence: for a command over
+a limit (below), one the game failed on, any still waiting when the game or its stub ends, or one
+sent through a stub the page has closed. The game did not
+finish a command it failed on, and whether to try it again is the player's to choose. The world
+remembers only the eight pages of each player it most recently took commands from, so a page that
+comes back after eight others of its player have had commands taken may have one it sends again run
+twice.
+
+A command the game failed on changed nothing, and sent nothing: a game commits part way only in a
+timer's handler ([_Work in parts_](https://github.com/jamfoxhq/jamfox-rs#work-in-parts) in the Rust SDK).
+
+These are refused at once, and never sent:
+
+| Part    | Limit                    |
+| ------- | ------------------------ |
+| kind    | text, at most 256 bytes  |
+| meta    | bytes, at most 256 bytes |
+| payload | at most 64 KiB           |
+
+The client keeps at most 16 of a stub's commands on the wire, and holds the rest itself, in order,
+until replies come. The server has as many waiting at each actor, and a page that sends more is
+held until that actor answers one of them. Each command is replied to as soon as it is answered, so `send`s may settle in another
+order than they were made in.
+
+## `connection` and `ended`
+
+A stub's `connection` is called with one of two states, and never twice in a row with the same one:
+
+| State          | Given when                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `open`         | the server has taken the stub, first or again                                                                                   |
+| `reconnecting` | 3 s after the stub went down, its socket closing or the server closing the stub for now, if it has not been taken again by then |
+
+Neither is said once the stub has ended, the page has closed it, or the game is over. A blip is
+usually put right within the 3 s, so it says nothing at all. A stub is down while its socket is,
+and while it waits to be opened again after the server closed it for now, saying `closed`: the
+client opens it again by itself, after a second, doubling up to thirty, jittered, and back to a
+second once its actor is heard. A server that
+restarts, or an actor that moves to another, takes neither down: the page sees only a wait for its
+replies.
+
+A stub's `ended` is for good: the game has no such actor. The world's `ended` is for good too, and
+its `message` is a sentence for the player. It comes from the server when it closes the connection
+for good, for example when another tab takes the player. It comes from the outer page when the
+player signed out, someone else signed in in the same browser, the world is gone, or the page's
+address names nobody. Afterwards every `send` rejects at once. A game's page that
+loads again in the same frame is told the same at once and opens nothing, so a tab whose game was
+taken does not take it back by reloading.
+
+## Types
+
+[`client.d.ts`](client.d.ts) declares what `client.js` gives a page, `jamfox.join`, `world.open`,
+`stub.send` and `stub.close`, `jamfox.SendFailed`, `jamfox.key`, the handlers' options and the
+`connection` states, for a game written in TypeScript or an editor that reads declarations. It
+declares the global `jamfox` the script defines.
+
+## Licence
+
+Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
+[MIT licence](LICENSE-MIT), at your option.

@@ -1,0 +1,90 @@
+// The types of client.js, the game's half of the jamfox browser client, for a game's page written
+// in TypeScript. client.js is a classic script that defines the global `jamfox`, so these are
+// global declarations: a page names them as `jamfox.World`, `jamfox.Stub` and so on.
+
+declare namespace jamfox {
+  // What a stub's `connection` is told: the server has taken the stub, first or again; or it has
+  // been down for a few seconds and is being opened again. Never the same twice in a row.
+  type ConnectionState = "open" | "reconnecting";
+
+  // A value a handler is given, decoded from MessagePack: an integer beyond 2^53 is the nearest
+  // double, bytes are a Uint8Array, and a map is an object when every key is a string or a number,
+  // and a Map otherwise.
+  type Value =
+    | null
+    | boolean
+    | number
+    | string
+    | Uint8Array
+    | Value[]
+    | { [member: string]: Value }
+    | Map<Value, Value>;
+
+  // A value `send` takes: plain data. A member that is undefined is left out, and an element that
+  // is undefined is null. Anything else, such as a Date, a Map or a class instance, makes `send`
+  // reject with a TypeError.
+  type Sendable =
+    | null
+    | undefined
+    | boolean
+    | number
+    | bigint
+    | string
+    | Uint8Array
+    | readonly Sendable[]
+    | { readonly [member: string]: Sendable };
+
+  interface JoinOptions {
+    // Who this page plays as, before anything else.
+    joined?: (joined: { player: string }) => void;
+    // The game is over, for good, with a sentence for the player.
+    ended?: (ended: { message: string }) => void;
+  }
+
+  interface OpenOptions {
+    // The actor's messages, by kind, each given its payload decoded; a `Refused` its reason.
+    on?: { [kind: string]: (payload: Value) => void };
+    // The actor's reply to one of this page's commands, by the id `send` resolved with. Its payload
+    // is the value the actor sent, a refusal's reason for a `Refused`, or the bytes when they do
+    // not decode.
+    replied?: (reply: { id: number; kind: string; payload: Value }) => void;
+    // How the stub is.
+    connection?: (state: ConnectionState) => void;
+    // The stub is closed for good: the game has no such actor, the actor ended, or its world has
+    // no room for it.
+    ended?: (ended: { message: string }) => void;
+  }
+
+  // The page's world, which it joined once.
+  interface World {
+    // A stub to the world's actor of type `type`, named as jamfox.toml names it, with key `key`,
+    // 1 to 64 of A-Z, a-z, 0-9, - and _, or `jamfox.key(value)`. A stub the page holds is given
+    // back as it is. Throws a TypeError for a type or a key that is none, or for an option it does
+    // not take, and an Error past 16 stubs.
+    open(type: string, key: string, handlers?: OpenOptions): Stub;
+  }
+
+  // A stub to one of the world's actors.
+  interface Stub {
+    // Resolves with the command's id once the actor has handled it, and rejects with a
+    // SendFailed otherwise, or a TypeError for a kind or a value it cannot send.
+    send(kind: string, value?: Sendable): Promise<number>;
+    // Closes the stub; its commands with no reply yet wait for the next `open` of its actor.
+    close(): void;
+  }
+
+  // Why `send` failed: the game failed on the command, or it was not taken for good, or the game
+  // or the stub ended first, or the page closed the stub. Its message is a sentence.
+  class SendFailed extends Error {
+    name: "SendFailed";
+    constructor(message: string);
+  }
+
+  // Joins the page's world. A page joins once, as it loads; a second `join` throws.
+  function join(options?: JoinOptions): World;
+
+  // The key an actor type that writes its keys as JSON writes for `value`: base64url, unpadded,
+  // of its JSON. Throws a TypeError for a number that is not a safe integer, or an object with a
+  // member named by a whole number, at any depth.
+  function key(value: unknown): string;
+}
