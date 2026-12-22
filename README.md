@@ -22,7 +22,7 @@ const table = world.open("table", "main", {
     if (kind === "Refused") say(payload);
   },
   connection: (state) => say(state === "reconnecting" ? "reconnecting…" : ""),
-  ended: ({ message }) => stay(message), // for good: the game has no such actor
+  ended: ({ message }) => stay(message), // for good, with a sentence saying why
 });
 const id = await table.send("Roll", { dice: "2d6" }); // its id, once the actor has handled it
 ```
@@ -38,9 +38,6 @@ package holding it is `jamfox`, installed from this repository by tag:
 npm install --save-dev github:jamfoxhq/jamfox-ts#v0.1.1
 ```
 
-While this repository is private, npm reads it with your GitHub login: run `gh auth login` and
-`gh auth setup-git` once first.
-
 ## The sandbox
 
 A game's page never reaches a server itself. It runs in a frame sandboxed with `allow-scripts`
@@ -50,17 +47,29 @@ relays everything by `postMessage` over a `MessagePort` the game's document hand
 The outer page is jamfox.com's `/play/<id>` for a player and `jamfox serve`'s `/` for a developer,
 so a game is tried in the same sandbox it is played in.
 
-Consequences for a game author:
+Consequences for a game author, which
+[Players and pages](https://docs.jamfox.com/concepts/players-and-pages.md) in the Jamfox guide sets
+out in full:
 
 - A page that nothing frames ends at once, saying so.
-- A sandboxed page cannot submit a form, so send from a button's click or another event.
-- A page may be written as modules. Both servers let any origin read a game's files, so the page can
-  import its own modules, `fetch` its own files and stream its own WebAssembly.
-- A worker cannot be started from a URL, because an opaque origin never matches it. Fetch the
-  worker's script and start a classic worker from a blob of it. A module worker from a blob does not
-  start either.
-- Nothing yet stops a page loading another game's scripts or images by tag. Per-version paths and a
-  Content-Security-Policy are planned for that.
+- Reading `document.cookie`, `localStorage`, `sessionStorage` or `caches`, or calling
+  `indexedDB.open`, throws a `SecurityError`. Keep what must last in an actor, and guard any library
+  that touches storage with `try`/`catch`.
+- A sandboxed page cannot submit a form, and a form's `submit` handler never runs, so send from a
+  button's click or another event.
+- Dialogs return at once: `alert` does nothing, `confirm` returns `false` and `prompt` returns
+  `null`. Draw dialogs in the page.
+- Key presses reach the page only once the player has clicked in it, so a game played from the
+  keyboard asks for a click first.
+- A page may be written as modules. Any origin may read a game's files, so the page can import its
+  own modules, `fetch` its own files and stream its own WebAssembly.
+- A worker cannot be started from one of the page's files, such as `new Worker("worker.js")`, which
+  throws a `SecurityError`, because the file's origin is not the frame's. Fetch the worker's script
+  and start a classic worker from a Blob URL of it, or bundle its code into the page's script. A
+  module worker from a Blob URL does not start either.
+- A page's files are served under a path that is not the same under `jamfox serve` and on Jamfox,
+  so load them by relative paths. Load only those and `client.js`: loading from other sites is not
+  blocked today, and nothing promises that it will keep working.
 
 ## `join` and `open`
 
@@ -110,8 +119,10 @@ command's id, both big-endian. An actor echoes a command's meta in its reply. A 
 carries this document's tag and an id it gave out goes to its stub's `replied({ id, kind, payload
 })`. Its payload is the value the actor sent, or its bytes when they do not decode, so a reply is
 never skipped. Every other message goes to its stub's `on[kind]`, including a reply to a command
-sent by an earlier document after a reload. A reply to a stub with no `replied` is dropped, never
-handed to `on`. A message from an actor the page holds no stub to is passed over.
+sent by an earlier document after a reload, and a message of a kind `on` has no handler for is
+dropped without a warning, so check that each kind is spelt as the actor spells it. A reply to a
+stub with no `replied` is dropped, never handed to `on`. A message from an actor the page holds no
+stub to is passed over.
 
 An actor built with the SDK refuses a command with a reply of kind `Refused`, whose payload, as
 `replied` and `on` hand it over, is its reason: usually a string, or an object for a struct, but
@@ -135,7 +146,7 @@ game lasts.
 Otherwise `send` rejects with a `jamfox.SendFailed`, whose message is a sentence: for a command over
 a limit (below), one the game failed on, any still waiting when the game or its stub ends, or one
 sent through a stub the page has closed. The game did not
-finish a command it failed on, and whether to try it again is the player's to choose. The world
+finish a command it failed on, and whether to try it again is the player's to choose. An actor
 remembers only the eight pages of each player it most recently took commands from, so a page that
 comes back after eight others of its player have had commands taken may have one it sends again run
 twice.
@@ -173,14 +184,14 @@ second once its actor is heard. A server that
 restarts, or an actor that moves to another, takes neither down: the page sees only a wait for its
 replies.
 
-A stub's `ended` is for good: the game has no such actor. The world's `ended` is for good too, and
-its `message` is a sentence for the player. It comes from the server when it closes the connection
-for good, for example when another tab takes the player. It comes from the outer page when the
-player signed out, someone else signed in in the same browser, the world is gone, or the page's
-address names nobody. Every command still waiting, and every `send` after, rejects with that
-sentence. A game's page that
-loads again in the same frame is told the same at once and opens nothing, so a tab whose game was
-taken does not take it back by reloading.
+A stub's `ended` is for good, and its `message` is a sentence saying why: the game has no such
+actor, the actor has ended, or the world has too many actors to make it. The world's `ended` is for
+good too, and its `message` is a sentence for the player. It comes from the server when it closes
+the connection for good, for example when another tab takes the player. It comes from the outer page
+when the player signed out, someone else signed in in the same browser, the world is gone, or the
+page's address names nobody. Every command still waiting, and every `send` after, rejects with that
+sentence. A game's page that loads again in the same frame is told the same at once and opens
+nothing, so a tab whose game was taken does not take it back by reloading.
 
 ## Types
 

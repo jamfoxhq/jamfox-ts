@@ -1,5 +1,6 @@
-// The jamfox browser client: how a game's page reaches its world. Both jamfox-gameserver and
-// `jamfox serve` serve it at /_jamfox/client.js, so one page works under either.
+// The jamfox browser client: how a game's page reaches its world. Jamfox serves it at
+// /_jamfox/client.js, the same under `jamfox serve` as when deployed, so one page works under
+// either.
 //
 //   const world = jamfox.join({
 //     joined: ({ player }) => …,             // who this page plays as, before anything else
@@ -11,7 +12,7 @@
 //     on: { Board: (board) => draw(board) }, // the actor's message kinds, decoded
 //     replied: ({ id, kind, payload }) => …, // the actor's reply to one of this page's commands
 //     connection: (state) => …,              // "open", or "reconnecting", for this stub
-//     ended: ({ message }) => …,             // for good: the game has no such actor
+//     ended: ({ message }) => …,             // for good, with a sentence saying why
 //   });
 //
 //   // Resolves with the command's id once the actor has handled it; rejects with a
@@ -50,9 +51,9 @@
 //
 // A game's page runs in a frame sandboxed to an origin of its own, with no cookies and no storage,
 // inside the page that plays it: the site's, or `jamfox serve`'s. That outer page holds the
-// connection to the world, and whatever proves who the player is, and relays everything between
-// the world and this page by postMessage (frame.js is its half). So this page never holds a
-// ticket, and never reaches a server itself. A payload and a meta cross the relay as bytes, as the
+// connection to the world, and whatever proves who the player is, and relays everything between the
+// world and this page by postMessage. So this page never holds anything that proves who the player
+// is, and never reaches a server itself. A payload and a meta cross the relay as bytes, as the
 // actor wrote them or will read them, in both directions; that a payload is MessagePack, and a meta
 // an id, is this half's to say, so a client for another encoding is another of this file, and
 // nothing of the outer page's changes.
@@ -86,9 +87,9 @@
 
   // Why `send` failed: the game failed on the command, or it was not taken, for a reason that would
   // hold however often it was sent, or the game or the stub ended first, or the page closed the
-  // stub. A command the game failed on may still have done part of its work, which the game
-  // committed before it failed; whether to try it again is the player's to say. Its message is the
-  // server's sentence, or the client's. A connection that goes, or an actor too busy to take a
+  // stub. A command the game failed on changed nothing, since only a timer's handler commits part
+  // way; whether to try it again is the player's to say. Its message is the server's sentence, or
+  // the client's. A connection that goes, or an actor too busy to take a
   // command just now, is no failure: the command is kept, and sent again by itself once the stub is
   // open again, under the number it went with, which the game runs once however often it comes, and
   // `send` settles once the game has handled it. Not called "refused", which is the word for the
@@ -269,10 +270,10 @@
     }
   }
 
-  // A refusal's reason, from the payload every SDK writes: the refused kind and the reason, each
-  // after its length, four bytes little-endian, as the runtime's own fields are, which
-  // the jamfox:v0 contract has every SDK write. The kind is for an actor; a page knows its commands by their ids. What
-  // follows the reason is passed over, as a field a later SDK appends would be.
+  // A refusal's reason, from the payload every jamfox SDK writes: the refused kind and the reason,
+  // each after its length, four bytes little-endian. The kind is for an actor; a page knows its
+  // commands by their ids. What follows the reason is passed over, as a field a later SDK appends
+  // would be.
   function reasonOf(bytes) {
     const read = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let at = 0;
@@ -765,7 +766,7 @@
   const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
   // What an actor type's name is: a slug, as jamfox.toml has it, the platform's rule for an actor
-  // type's name, copied here, since a page loads nothing of the runtime's.
+  // type's name, copied here, since a page loads nothing else of Jamfox's.
   const TYPE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
   // A member name JavaScript may order before every other, whatever order it was written in: an
