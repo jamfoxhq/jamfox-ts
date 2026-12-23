@@ -37,7 +37,7 @@ For TypeScript, [`client.d.ts`](client.d.ts) declares the global `jamfox` ([Type
 package holding it is `jamfox`, installed from this repository by tag:
 
 ```sh
-npm install --save-dev github:jamfoxhq/jamfox-ts#v0.1.2
+npm install --save-dev github:jamfoxhq/jamfox-ts#v0.2.0
 ```
 
 ## The sandbox
