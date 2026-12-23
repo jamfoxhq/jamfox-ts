@@ -1,7 +1,7 @@
 // The browser client's reference, made with the Jamfox docs kit. It is a version of the product
 // `client`, built at its release's tag, v<version> for the version the root package.json names:
 //
-//   npx astro build --base /client/v0.1.2
+//   npx astro build --base /client/v0.2.0
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import jamfoxDocs from "jamfox-docs-kit";
