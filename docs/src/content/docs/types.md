@@ -89,13 +89,14 @@ void play({ from: "e2", to: "e4" });
   `close(): void` ([Sending commands](/sending/), [stub.close](/stubs/#stubclose)).
 - **`interface jamfox.JoinOptions`** has `joined?: (joined: { player: string }) => void` and
   `ended?: (ended: { message: string }) => void`.
-- **`interface jamfox.OpenOptions`** has `on?: { [kind: string]: (payload: Value) => void }`,
-  `replied?: (reply: { id: number; kind: string; payload: Value }) => void`,
+- **`interface jamfox.OpenOptions`** has `on?: { [kind: string]: (payload: any) => void }`,
+  `replied?: (reply: { id: number; kind: string; payload: any }) => void`,
   `connection?: (state: ConnectionState) => void` and
-  `ended?: (ended: { message: string }) => void`.
+  `ended?: (ended: { message: string }) => void`. A payload is typed `any`, and is a `Value` when
+  the code runs ([below](#a-payloads-own-type)).
 - **`type jamfox.ConnectionState = "open" | "reconnecting"`**
   ([Connection and endings](/connection-and-endings/#connection)).
-- **`type jamfox.Value`**, what a handler is given: `null`, `boolean`, `number`, `string`,
+- **`type jamfox.Value`**, what a handler is given when the code runs: `null`, `boolean`, `number`, `string`,
   `Uint8Array`, `Value[]`, `{ [member: string]: Value }` or `Map<Value, Value>`
   ([Values](/values/#what-a-handler-gets)).
 - **`type jamfox.Sendable`**, what `send` takes: `null`, `undefined`, `boolean`, `number`, `bigint`,
@@ -126,31 +127,39 @@ void move({ from: "e2", to: "e4" });
 
 ## A payload's own type
 
-The client does not know what an actor sends, so a handler's payload is a `jamfox.Value`. A page
-that knows the shape gives it a type of its own. The client checks no shape, so check what matters
-before trusting it:
+The client cannot know which shape an actor sends; the page does. So a handler's payload, and a
+reply's, is typed `any`, and a handler takes it as the type the page expects, with no cast. In
+TypeScript, the handler names the type of its parameter:
 
 ```ts
-interface Seat {
-  score: number;
-  thrown: boolean;
-}
-interface View {
-  you: number | null;
-  seats: Seat[];
-}
-
-function isView(value: jamfox.Value): value is jamfox.Value & View {
-  return value !== null && typeof value === "object" && "seats" in value && "you" in value;
-}
+type Seat = { score: number; thrown: boolean };
+type View = { you: number | null; seats: Seat[] };
 
 const world = jamfox.join();
 world.open("table", "main", {
   on: {
-    View: (payload) => {
-      if (!isView(payload)) return;
-      say(payload.seats.map((seat) => seat.score).join(" to "));
-    },
+    View: (view: View) => say(view.seats.map((seat) => seat.score).join(" to ")),
   },
 });
 ```
+
+In JavaScript, a handler may take its payload apart in its parameters, as the starter game's page
+does:
+
+```js
+const world = jamfox.join();
+
+// What the table sent this player: `you` is their seat, or null while they watch.
+function draw({ you, seats }) {
+  const shown = seats.map((seat) => seat.score).join(" to ");
+  say(you === null ? `Watching: ${shown}` : `Scores: ${shown}`);
+}
+
+world.open("table", "main", { on: { View: draw } });
+```
+
+Nothing checks that the actor sent that shape: a handler that names the wrong type type-checks, and
+meets what the actor did send when the code runs ([Values](/values/#what-a-handler-gets)). The
+rest is still checked: the options `join` and `open` take, that each handler is a function of one
+payload, a reply's `id` and `kind`, the `connection` states, `ended`'s message, and what `send`
+takes and resolves with.

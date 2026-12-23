@@ -90,8 +90,7 @@ async function send(kind, payload) {
 }
 
 // What the table sent this player: `you` is their seat, or null while they watch.
-function draw(view) {
-  const { you, seats } = view;
+function draw({ you, seats }) {
   say("");
   const shown = seats.map((seat) => seat.score).join(" to ");
   scores.textContent = you === null ? `Watching: ${shown}` : `Scores: ${shown}`;
