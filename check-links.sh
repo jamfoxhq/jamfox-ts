@@ -2,14 +2,17 @@
 # Checks that this SDK's documentation and comments point only at what a reader of the SDK can
 # open: a relative link resolves to a file inside the SDK's own directory, a URL into jamfoxhq's
 # repositories names one of those AGENTS.md lists, and no line cites an issue by a bare `#123`,
-# which would name an issue of whichever repository it is read in. Run from anywhere; exits 1
-# naming every line that fails.
+# which would name an issue of whichever repository it is read in. A page of the reference, under
+# docs/src/content/docs, links to its other pages from the build's root (`/stubs/`), which the
+# docs build checks, so those links are left to it. Run from anywhere; exits 1 naming every line
+# that fails.
 set -eu
 cd "$(dirname "$0")"
 root=$(pwd -P)
 failed=0
 
-files=$(find . \( -name node_modules -o -name target -o -name .git \) -prune -o \
+files=$(find . \( -name node_modules -o -name target -o -name .git -o -path ./docs/dist \
+  -o -path ./docs/.astro \) -prune -o \
   -type f \( -name '*.md' -o -name '*.rs' -o -name '*.js' -o -name '*.ts' -o -name '*.toml' \) -print)
 
 for file in $files; do
@@ -23,6 +26,9 @@ for file in $files; do
     target=${target%%#*}
     case $target in
       '' | http://* | https://* | mailto:* | *::*) continue ;;
+    esac
+    case $file:$target in
+      ./docs/src/content/docs/*:/*) continue ;;
     esac
     case $target in
       [A-Za-z_]*) case $target in *.* | */*) ;; *) continue ;; esac ;;
