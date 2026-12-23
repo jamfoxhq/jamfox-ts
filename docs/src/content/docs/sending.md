@@ -43,7 +43,8 @@ that the command did nothing ([Receiving messages](/receiving/#refusals)).
 ### The id
 
 Ids count up from 1 in each document. A `send` that rejects with a `TypeError`, or because its
-stub was closed or had ended, or its world had ended, uses no id. A page that reloads starts again
+stub was closed or had ended, or its world had ended, uses no id. One refused for a limit (below)
+does use one. A page that reloads starts again
 at 1. A reply carries its command's id ([Receiving messages](/receiving/#replies)).
 
 ## When it rejects
@@ -51,7 +52,7 @@ at 1. A reply carries its command's id ([Receiving messages](/receiving/#replies
 | Rejects with        | When                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
 | `TypeError`         | `kind` is not a non-empty string, or `value` is not plain data ([Values](/values/)); nothing is sent      |
-| `jamfox.SendFailed` | the command is over a limit (below), and nothing is sent                                                  |
+| `jamfox.SendFailed` | the command is over a limit, or its kind is not text (below), and nothing is sent                         |
 | `jamfox.SendFailed` | the game failed on the command: it changed nothing, and whether to try it again is the player's to choose |
 | `jamfox.SendFailed` | the stub ended, or the world ended, before the command was handled, or before it was sent                 |
 | `jamfox.SendFailed` | the page had closed the stub                                                                              |
@@ -80,8 +81,12 @@ sentences; do not match on their words.
 
 A command whose kind is over 256 bytes, or whose payload, encoded, is over 64 KiB, is refused at
 once and never sent: `send` rejects with a `jamfox.SendFailed`
-([Limits](https://docs.jamfox.com/concepts/limits/#messages-and-commands)). The payload counts in
-MessagePack's bytes ([Values](/values/)).
+([Limits](https://docs.jamfox.com/concepts/limits/#messages-and-commands)). The kind counts in
+UTF-8 bytes and the payload in MessagePack's bytes ([Values](/values/)). The sentences are
+`A command's kind is at most 256 bytes.` and `A command's payload is at most 64 KiB.`
+
+A kind holding half of a surrogate pair, such as `"\uD800"` alone, is refused the same way, with
+`A command's kind must be text.`
 
 ## Connections that drop
 

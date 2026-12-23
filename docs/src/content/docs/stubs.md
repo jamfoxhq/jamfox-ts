@@ -110,6 +110,12 @@ While the page holds a stub to an actor, `open` of the same type and key returns
 The options passed are not used, and not checked: the stub keeps the handlers it was opened with.
 To change them, close the stub and open it again.
 
+An actor whose stub ended stays ended for this page. Every later `open` of the same type and key
+returns a new stub that ends at once with the same sentence, such as "this actor has ended", even
+after the key has a new actor, for as long as the page stays loaded. Other players' pages reach the
+new actor. So a game that plays again after a match keeps the same actor and resets it, rather than
+ending it and opening its key again.
+
 ### How many stubs
 
 A page holds at most 16 stubs at once. Opening a seventeenth actor throws an `Error`:
@@ -126,9 +132,16 @@ Closes the stub, and the actor hears the player leave at once
   `This stub has been closed.`;
 - `open` of the same actor opens a new stub, with the options given then.
 
-`close` does not fail the commands the stub sent that have no answer yet. Each `send` still settles
-when the answer comes, and a reply to one goes to the stub the page holds to that actor when it
-arrives, if any ([Receiving messages](/receiving/#replies)).
+`close` does not fail the commands the stub sent that have no answer yet:
+
+- a command the server had already taken is still answered, and its `send` settles as usual;
+- a command the client was still holding, because 16 of the stub's commands were already waiting
+  for answers or the stub was down, waits for the page to open the same actor again. It is sent
+  then, and its `send` settles once that actor has handled it. If the page never opens the actor
+  again, that `send` never settles.
+
+A reply to any of them goes to the stub the page holds to that actor when it arrives, if any
+([Receiving messages](/receiving/#replies)).
 
 Closing a stub that is closed already, or has ended, or whose world has ended, does nothing.
 

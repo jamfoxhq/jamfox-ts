@@ -62,8 +62,9 @@ picked at random as it loaded, then the command's id, each four bytes, big-endia
   When it does not decode, `payload` is the bytes as they came, a `Uint8Array`, so a reply always
   reaches `replied`.
 
-The client hands a reply to `replied` as it arrives, without waiting for its command's `send` to
-settle. So `replied` may be called for an id before the page has it from `send`.
+The client hands a reply to `replied` as it arrives, and settles the command's `send` when the
+answer to the command arrives, which is separate. They usually come in that order, the `send`
+first, but do not rely on either order: match a reply to its command by `id`.
 
 - A reply to a stub with no `replied` is dropped. It never goes to `on`.
 - A reply goes to the stub the page holds to its actor when it arrives. After the page has closed a

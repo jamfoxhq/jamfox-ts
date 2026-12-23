@@ -36,6 +36,11 @@ because its actor is too busy to take a command or its code cannot start
 opens it again by itself, after a wait; the page does nothing. An actor that restarts, or moves to
 another server, does not take the stub down.
 
+`reconnecting` is no sign that an actor is broken. The server takes a stub to an actor whose code
+fails to start, closes it for now at each failure, and takes it again about a second later, so the
+stub is down for less than 3 seconds each time and `connection` says `open` once and then nothing.
+Its commands wait, and their `send`s do not settle, until the actor starts.
+
 When a stub is open again, the commands still waiting are sent again
 ([Sending commands](/sending/#connections-that-drop)). Nothing the page missed is replayed: if it
 missed messages, the actor hears the player arrive again, and sends what its code sends a player
@@ -62,8 +67,9 @@ After it:
 
 - none of the stub's handlers is called again;
 - the stub's `send` rejects with a `jamfox.SendFailed` carrying this sentence;
-- the stub no longer counts toward the page's 16 ([Opening an actor](/stubs/#how-many-stubs)), and
-  `open` of the same actor opens a new stub.
+- the stub no longer counts toward the page's 16 ([Opening an actor](/stubs/#how-many-stubs));
+- `open` of the same actor returns a new stub, which ends at once with the same sentence, for as
+  long as the page stays loaded ([Opening an actor](/stubs/#opening-the-same-actor-again)).
 
 A stub the page closes does not end: its `ended` is not called ([Opening an actor](/stubs/#stubclose)).
 
