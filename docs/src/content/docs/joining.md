@@ -45,6 +45,8 @@ a page can open its stubs after `join` returns without missing anything.
 world's actors know this player by, so the page can find its own player in what an actor sends. A
 player's id is 1 to 64 of `A-Z`, `a-z`, `0-9`, `-` and `_`, and never changes; treat it as opaque
 ([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#what-an-actor-knows-about-a-player)).
+Under `jamfox serve` it is the name in the address, `?player=alice`, which must be of that form: a
+page opened with any other ends, saying `a player is 1 to 64 of A-Z, a-z, 0-9, '-' and '_'`.
 It is all the page learns about the player: to show handles, the actor sends them
 ([Writing the page](https://docs.jamfox.com/guides/writing-the-page/#showing-who-is-who)).
 
