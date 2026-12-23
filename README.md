@@ -24,7 +24,7 @@ const table = world.open("table", "main", {
   connection: (state) => say(state === "reconnecting" ? "reconnecting…" : ""),
   ended: ({ message }) => stay(message), // for good, with a sentence saying why
 });
-const id = await table.send("Roll", { dice: "2d6" }); // its id, once the actor has handled it
+table.send("Roll", { dice: "2d6" }); // resolves with its id, once the actor has handled it
 ```
 
 `client.js` is a classic script that defines `jamfox`. Load it with a plain script tag, whether the
@@ -102,8 +102,9 @@ and `send` encodes its value (`null` when there is none):
   strings, numbers, booleans, `null`, `Uint8Array`s, which are bytes, and `BigInt`s that 64 bits
   hold. A member that is `undefined` is left out, and an element that is `undefined` is `null`, as
   JSON writes them. Anything else, such as a `Date`, a `Map` or a class instance, makes `send` reject
-  with a `TypeError` and send nothing. A whole number a double holds exactly is written as an
-  integer, and any other number as a float, NaN and the infinities included.
+  with a `TypeError` and send nothing. A safe integer, from -(2^53 - 1) to 2^53 - 1, is written as
+  an integer, and any other number as a float, NaN, the infinities and larger whole numbers
+  included, so an exact 64-bit integer is sent as a `BigInt`.
 - **What a handler gets:** the same kinds of value. An integer beyond 2^53 is the nearest double, so
   a game that needs an exact 64-bit value sends it as a string. Bytes are a `Uint8Array`. A map is an
   object when its keys are all strings or numbers, a number becoming its text, and a `Map`
