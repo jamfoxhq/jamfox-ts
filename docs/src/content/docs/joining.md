@@ -70,8 +70,9 @@ page's script, not after an `await`. A second `join` throws, even after the worl
 ## A page outside a frame
 
 A game's page runs in a frame inside the page that plays it, which holds its connection
-([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#the-sandboxed-frame)). A
-page that is not in a frame, such as one opened at its own address, cannot join. `join` still
+([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#the-sandboxed-frame)). The
+client never reaches a server itself: it relays everything through that page, by `postMessage`
+over a `MessagePort` it hands the page as it asks to join. A page that is not in a frame, such as one opened at its own address, cannot join. `join` still
 returns a world, sends nothing, never calls `joined`, and calls `ended` with this sentence:
 
 > This is a game's page, which plays inside the page that holds its connection: open the game from
