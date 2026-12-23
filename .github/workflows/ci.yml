@@ -32,3 +32,8 @@ jobs:
           version=$(node -p 'require("./package-lock.json").packages["node_modules/playwright"].version')
           npx --yes "playwright@$version" install --with-deps --only-shell chromium
       - run: ./ci.sh
+      # The reference packed as a release attaches it, so that the tag workflow's script is checked
+      # on every change rather than first met at a release. Linux's tools, which a contributor's
+      # machine may not have, so not in ci.sh.
+      - name: Pack the reference as a release does
+        run: docs/pack.sh "$RUNNER_TEMP/reference"
