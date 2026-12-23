@@ -31,27 +31,29 @@ globalThis.joinNoting = () =>
 
 // The handlers for a stub the test calls `name`, noting everything it is told: each kind in
 // `kinds` as itself, and Mark always, which a test says to know that what it said before has
-// arrived; a reply as "replied", unless `replied` is false, when the stub takes none.
-globalThis.noting = (name, kinds = [], { replied = true } = {}) => ({
+// arrived; and a connection's state, with its `why` when one comes.
+globalThis.noting = (name, kinds = []) => ({
   on: Object.fromEntries(
     [...kinds, "Mark"].map((kind) => [kind, (payload) => note(name, kind, payload)]),
   ),
-  ...(replied && { replied: (reply) => note(name, "replied", reply) }),
-  connection: (state) => note(name, "connection", state),
+  connection: (...told) => note(name, "connection", told.length > 1 ? told : told[0]),
   ended: ({ message }) => note(name, "ended", message),
 });
 
-// Sends through `stub`, which the test calls `name`, noting what `send` came to: "sent" with the
-// id it resolved with, or "failed" with the error's name and message, and whether it is a
-// SendFailed. Returns at once, so that a test can say what the outer half answers.
+// Sends through `stub`, which the test calls `name`, noting what `send` came to: "sent" with what
+// it resolved with, or "failed" with the error's name and message, which of the client's classes
+// it is, and a Refused's reason. Returns at once, so that a test can say what the outer half
+// answers.
 globalThis.sending = (name, stub, kind, value) => {
   stub.send(kind, value).then(
-    (id) => note(name, "sent", id),
+    (resolved) => note(name, "sent", resolved === undefined ? "nothing" : resolved),
     (error) =>
       note(name, "failed", {
         name: error.name,
         message: error.message,
         sendFailed: error instanceof jamfox.SendFailed,
+        refused: error instanceof jamfox.Refused,
+        ...(error instanceof jamfox.Refused && { reason: error.reason }),
       }),
   );
 };

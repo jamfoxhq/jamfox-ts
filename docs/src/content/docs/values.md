@@ -71,5 +71,6 @@ makes it.
 
 A payload does not decode when it holds a MessagePack extension, which no Jamfox SDK writes, or the
 byte `0xc1`, a string that is not UTF-8, a value cut short, bytes left over after the value, or
-data nested more than 512 levels deep. A message that does not decode is skipped, and a reply that
-does not decode reaches `replied` as its bytes ([Receiving messages](/receiving/)).
+data nested more than 512 levels deep. A message that does not decode is skipped
+([Receiving messages](/receiving/)), and a refusal's reason that does not decode is its bytes
+([Sending commands](/sending/#jamfoxrefused)).

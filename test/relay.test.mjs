@@ -1,8 +1,8 @@
 // client.js on its own, in a real browser, against a stand-in for the outer half that speaks the
 // relay, as the platform specifies it, saying only what each case has it say. What is tested is
 // what the README promises a game's page, as far as it is client.js's to keep: what the page is
-// told and when, what it asks the outer half for, how it numbers its commands and knows their
-// replies, what it makes of MessagePack both ways, and when it stops for good. What the outer half
+// told and when, what it asks the outer half for, how it numbers its commands and settles each
+// with what came of it, what it makes of MessagePack both ways, and when it stops for good. What the outer half
 // does with a stub or a command, sending it on a socket and sending it again, is the outer half's,
 // and is tested with it.
 
@@ -39,30 +39,17 @@ const raw = (bytes) => ({ bytes });
 const map = (...entries) =>
   raw([0x80 | entries.length, ...entries.flat().flatMap((value) => Array.from(encode(value)))]);
 
-// A command's meta: a document's tag, then the command's id, four bytes each, big-endian.
-function meta(tag, id) {
-  const bytes = Buffer.alloc(8);
-  bytes.writeUInt32BE(tag);
-  bytes.writeUInt32BE(id, 4);
-  return raw(Array.from(bytes));
-}
-
-// A refusal's payload as every SDK writes it: the refused kind, then the reason as MessagePack,
-// each after its length, four bytes little-endian; then whatever a later SDK appends.
-function refusal(kind, reason, appended = []) {
-  const field = (bytes) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32LE(bytes.length);
-    return [length, Buffer.from(bytes)];
-  };
-  return raw(
-    Array.from(Buffer.concat([...field(Buffer.from(kind)), ...field(encode(reason)), ...appended])),
-  );
-}
-
 const sends = (heard) => heard.filter(({ type }) => type === "send");
-const tagOf = (send) => Buffer.from(send.meta.bytes).readUInt32BE(0);
-const idOf = (send) => Buffer.from(send.meta.bytes).readUInt32BE(4);
+
+// What the test page notes of a send that rejected.
+const failed = (message) => ({ name: "SendFailed", message, sendFailed: true, refused: false });
+const refused = (message, reason) => ({
+  name: "Refused",
+  message,
+  sendFailed: false,
+  refused: true,
+  reason,
+});
 
 // What the page was told about `from`, the world or a stub the test named.
 const told = (seen, from) =>
@@ -164,9 +151,7 @@ describe("joining", () => {
     const [ended] = told(seen, "world");
     assert.equal(ended.what, "ended");
     assert.match(ended.detail, /plays inside the page that holds its connection/);
-    assert.deepEqual(told(seen, "echo"), [
-      { what: "failed", detail: { name: "SendFailed", message: ended.detail, sendFailed: true } },
-    ]);
+    assert.deepEqual(told(seen, "echo"), [{ what: "failed", detail: failed(ended.detail) }]);
   });
 
   test("a document going for good says leave", async () => {
@@ -218,7 +203,8 @@ describe("stubs", () => {
         ["echo", "a.b"],
         ["echo", "a b"],
         ["echo", 7],
-        ["echo", "main", { replied() {}, reply() {} }],
+        // A page written for a client that gave a command's replies to their own handler.
+        ["echo", "main", { replied() {} }],
         ["echo", "main", { on: { Board: "not a function" } }],
         ["echo", "main", { on: null }],
       ].map(([type, key, handlers]) => {
@@ -239,7 +225,7 @@ describe("stubs", () => {
     assert.deepEqual(thrown, [
       ...Array(6).fill(type),
       ...Array(5).fill(key),
-      "TypeError: jamfox: open takes no `reply`; it takes on, replied, connection and ended",
+      "TypeError: jamfox: open takes no `replied`; it takes on, connection and ended",
       "TypeError: jamfox: the handler for Board is not a function",
       "TypeError: jamfox: `on` maps each message kind to the function that handles it",
     ]);
@@ -299,10 +285,7 @@ describe("stubs", () => {
     });
     const seen = await page.until(has("echo", "failed"), "the send failing");
     assert.deepEqual(told(seen, "echo"), [
-      {
-        what: "failed",
-        detail: { name: "SendFailed", message: "This stub has been closed.", sendFailed: true },
-      },
+      { what: "failed", detail: failed("This stub has been closed.") },
     ]);
     // Anything said after the close would have been heard by the time of the open after it.
     await page.evaluate(() => world.open("table", "main"));
@@ -313,43 +296,48 @@ describe("stubs", () => {
     ]);
   });
 
-  test("a stub closed with a command unanswered keeps it waiting: the outer half's answer settles it, and its reply goes to the stub opened again", async () => {
+  test("a stub closed with commands unanswered settles each with what the outer half answers, and asks for nothing more", async () => {
     const page = await open();
     await joined(page);
     await page.evaluate(() => {
       globalThis.first = world.open("echo", "main", noting("first"));
-      sending("first", first, "Echo", "kept");
+      sending("first", first, "Echo", "taken");
+      sending("first", first, "Echo", "refused");
+      sending("first", first, "Echo", "held");
     });
-    await page.hears((heard) => sends(heard).length === 1, "the command");
+    await page.hears((heard) => sends(heard).length === 3, "the commands");
     await page.evaluate(() => {
       first.close();
-      world.open("echo", "main", noting("second", ["Echoed"]));
+      world.open("echo", "main", noting("second"));
     });
-    // The page asks for nothing more than the open: sending the command again is the outer half's.
-    const heard = await page.hears((heard) => heard.length === 4, "the close and the open");
+    // Sending a command again, or turning one away that was never sent, is the outer half's.
+    const heard = await page.hears((heard) => heard.length === 6, "the close and the open");
     assert.deepEqual(
       heard.map(({ type }) => type),
-      ["open", "send", "close", "open"],
+      ["open", "send", "send", "send", "close", "open"],
     );
-    const [command] = sends(heard);
+    // The two the server had taken are answered with what came of them; the one the outer half
+    // still held, unsent, is answered in its words.
     await page.say({ type: "sent", id: 1, outcome: { ok: true } });
-    await page.until(has("first", "sent", 1), "the kept command settling");
-    await page.say({
-      type: "message",
-      actor: ECHO,
-      kind: "Echoed",
-      data: packed("kept"),
-      meta: meta(tagOf(command), 1),
-    });
-    const seen = await page.until(has("second", "replied"), "the reply");
-    assert.deepEqual(told(seen, "second"), [
-      { what: "replied", detail: { id: 1, kind: "Echoed", payload: "kept" } },
+    await page.say({ type: "sent", id: 2, outcome: { ok: false, refused: packed("not now") } });
+    const closed = "This stub has been closed.";
+    await page.say({ type: "sent", id: 3, outcome: { ok: false, message: closed } });
+    const seen = await page.until(
+      (seen) => told(seen, "first").length === 3,
+      "the three commands settling",
+    );
+    assert.deepEqual(told(seen, "first"), [
+      { what: "sent", detail: "nothing" },
+      { what: "failed", detail: refused("not now", "not now") },
+      { what: "failed", detail: failed(closed) },
     ]);
+    // The stub opened again is told nothing of them.
+    assert.deepEqual(told(seen, "second"), []);
   });
 });
 
 describe("send", () => {
-  test("send says the kind, the payload as MessagePack and a meta of the document's tag and the id, and resolves with the id when the outer half answers", async () => {
+  test("send says its id, the actor, the kind and the payload as MessagePack, and resolves with nothing once the outer half answers that the actor took it", async () => {
     const page = await open();
     await joined(page);
     await page.evaluate(() => {
@@ -359,40 +347,34 @@ describe("send", () => {
       sending("echo", echo, "Other", [1, 2]);
     });
     const heard = sends(await page.hears((heard) => sends(heard).length === 3, "three commands"));
+    // Nothing else: a command carries no meta, and no id of the page's own reaches the actor.
     assert.deepEqual(
-      heard.map(({ id, actor, kind, body }) => ({ id, actor, kind, body: decode(body.bytes) })),
+      heard.map((send) => ({ ...send, body: decode(send.body.bytes) })),
       [
-        { id: 1, actor: ECHO, kind: "Echo", body: { value: "déjà vu 🦊" } },
-        { id: 2, actor: ECHO, kind: "Echo", body: null },
-        { id: 3, actor: ECHO, kind: "Other", body: [1, 2] },
+        { type: "send", id: 1, actor: ECHO, kind: "Echo", body: { value: "déjà vu 🦊" } },
+        { type: "send", id: 2, actor: ECHO, kind: "Echo", body: null },
+        { type: "send", id: 3, actor: ECHO, kind: "Other", body: [1, 2] },
       ],
     );
-    for (const send of heard) {
-      assert.equal(send.meta.bytes.length, 8);
-      assert.equal(idOf(send), send.id);
-      assert.equal(tagOf(send), tagOf(heard[0]));
-    }
     // Each settles as it is answered, whatever order they were sent in.
-    for (const id of [2, 3, 1]) {
+    for (const [at, id] of [2, 3, 1].entries()) {
       await page.say({ type: "sent", id, outcome: { ok: true } });
-      await page.until(has("echo", "sent", id), `command ${id} settling`);
+      await page.until((seen) => told(seen, "echo").length === at + 1, `command ${id} settling`);
     }
-    assert.deepEqual(
-      told(await page.seen(), "echo").map(({ detail }) => detail),
-      [2, 3, 1],
-    );
+    assert.deepEqual(told(await page.seen(), "echo"), [
+      { what: "sent", detail: "nothing" },
+      { what: "sent", detail: "nothing" },
+      { what: "sent", detail: "nothing" },
+    ]);
   });
 
-  test("another document's tag is drawn afresh, and it numbers its commands from 1 again", async () => {
+  test("another document numbers its commands from 1 again", async () => {
     const page = await open();
-    const tags = [];
     for (const joins of [1, 2]) {
       await joined(page, "alice", joins);
       await page.evaluate(() => sending("echo", world.open("echo", "main"), "Echo", null));
       const heard = await page.hears((heard) => sends(heard).length === joins, "the command");
-      const send = sends(heard).at(-1);
-      assert.equal(send.id, 1);
-      tags.push(tagOf(send));
+      assert.equal(sends(heard).at(-1).id, 1);
       await page.evaluate(() => setTimeout(() => location.reload(), 0));
       // Loaded again once the frame holds a document that has been told nothing.
       await relay.eventually(
@@ -403,8 +385,6 @@ describe("send", () => {
         "the page loading again",
       );
     }
-    // A chance of one in 2^32 that the two draws are the same.
-    assert.notEqual(tags[0], tags[1]);
   });
 
   test("send rejects with a SendFailed in the outer half's words, and a stub the outer half says is gone ends", async () => {
@@ -417,7 +397,6 @@ describe("send", () => {
       sending("echo", echo, "Echo", 2);
     });
     await page.hears((heard) => sends(heard).length === 2, "two commands");
-    const failed = (message) => ({ name: "SendFailed", message, sendFailed: true });
     await page.say({ type: "sent", id: 1, outcome: { ok: false, message: "It failed." } });
     await page.until(has("echo", "failed", failed("It failed.")), "the first failing");
     const gone = "This game has no such actor.";
@@ -560,7 +539,7 @@ describe("send", () => {
   });
 });
 
-describe("messages and replies", () => {
+describe("messages", () => {
   test("a message's payload reaches its handler decoded into plain values", async () => {
     const page = await open();
     await joined(page);
@@ -631,105 +610,36 @@ describe("messages and replies", () => {
     for (const error of errors) assert.match(error, /^jamfox: a Board message does not decode/);
   });
 
-  test("a message is a reply only when its meta carries this document's tag and an id it has sent", async () => {
+  test("a message of any kind goes to its handler in on, Refused among them, and a meta that comes with it is passed over", async () => {
     const page = await open();
     await joined(page);
     await page.evaluate(() => {
-      sending("echo", world.open("echo", "main", noting("echo", ["Echoed"])), "Echo", null);
+      const echo = world.open("echo", "main", noting("echo", ["Echoed", "Refused"]));
+      sending("echo", echo, "Echo", null);
     });
-    const [command] = sends(await page.hears((heard) => sends(heard).length === 1, "a command"));
-    const tag = tagOf(command);
-    const metas = [
-      ["mine", meta(tag, 1)],
-      ["not sent yet", meta(tag, 2)],
-      ["no id", meta(tag, 0)],
-      ["another document's", meta((tag + 1) % 2 ** 32, 1)],
-      ["too short", raw(meta(tag, 1).bytes.slice(0, 7))],
-      ["too long", raw([...meta(tag, 1).bytes, 0])],
-      ["none", raw([])],
-      ["not bytes", "as text"],
-    ];
-    for (const [value, said] of metas) {
-      await page.say({
-        type: "message",
-        actor: ECHO,
-        kind: "Echoed",
-        data: packed(value),
-        meta: said,
-      });
-    }
-    await page.say({ type: "message", actor: ECHO, kind: "Echoed", data: packed("no meta") });
-    await mark(page, "echo", ECHO);
-    assert.deepEqual(told(await page.seen(), "echo"), [
-      { what: "replied", detail: { id: 1, kind: "Echoed", payload: "mine" } },
-      ...metas.slice(1).map(([value]) => ({ what: "Echoed", detail: value })),
-      { what: "Echoed", detail: "no meta" },
-      { what: "Mark", detail: marks },
-    ]);
-  });
-
-  test("a reply to a stub that takes none is dropped, and never reaches its kind's handler", async () => {
-    const page = await open();
-    await joined(page);
-    await page.evaluate(() => {
-      const quiet = world.open("echo", "main", noting("quiet", ["Echoed"], { replied: false }));
-      sending("quiet", quiet, "Echo", null);
-    });
-    const [command] = sends(await page.hears((heard) => sends(heard).length === 1, "a command"));
-    await page.say({
-      type: "message",
-      actor: ECHO,
-      kind: "Echoed",
-      data: packed("a reply"),
-      meta: meta(tagOf(command), 1),
-    });
-    await mark(page, "quiet", ECHO);
-    assert.deepEqual(told(await page.seen(), "quiet"), [{ what: "Mark", detail: marks }]);
-  });
-
-  test("a Refused hands over its reason, to replied as a reply and to on as a message, and its bytes to replied when it holds none", async () => {
-    const page = await open();
-    await joined(page);
-    await page.evaluate(() => {
-      const echo = world.open("echo", "main", noting("echo", ["Refused"]));
-      for (let n = 0; n < 5; n++) sending("echo", echo, "Move", n);
-    });
-    const [command] = sends(await page.hears((heard) => sends(heard).length === 5, "commands"));
-    const tag = tagOf(command);
-    const replies = [
-      refusal("Move", "not your turn"),
-      refusal("Move", { why: "not now", tries: 2 }),
-      refusal("Move", null),
-      // A field a later SDK appends is passed over.
-      refusal("Move", "later", [Buffer.from([1, 2, 3])]),
-      // One that keeps to no SDK, whose reason is cut short.
-      raw([4, 0, 0, 0, 0x4d]),
-    ];
-    for (const [at, data] of replies.entries()) {
-      await page.say({
-        type: "message",
-        actor: ECHO,
-        kind: "Refused",
-        data,
-        meta: meta(tag, at + 1),
-      });
-    }
+    await page.hears((heard) => sends(heard).length === 1, "a command");
+    // What an outer half that relays a meta says, as one written for a client before this one
+    // would: the meta is nothing to this client, so nothing it holds makes a message more.
+    const meta = raw([0, 0, 0, 1, 0, 0, 0, 1]);
+    await page.say({ type: "message", actor: ECHO, kind: "Echoed", data: packed("one"), meta });
     await page.say({
       type: "message",
       actor: ECHO,
       kind: "Refused",
-      data: refusal("Move", "as a message"),
+      data: packed({ why: "a name" }),
     });
-    await page.say({ type: "message", actor: ECHO, kind: "Refused", data: raw([1, 2]) });
+    await page.say({
+      type: "message",
+      actor: ECHO,
+      kind: "Refused",
+      data: packed("as text"),
+      meta,
+    });
     await mark(page, "echo", ECHO);
-    const reply = (id, payload) => ({ what: "replied", detail: { id, kind: "Refused", payload } });
     assert.deepEqual(told(await page.seen(), "echo"), [
-      reply(1, "not your turn"),
-      reply(2, { why: "not now", tries: 2 }),
-      reply(3, null),
-      reply(4, "later"),
-      reply(5, { Uint8Array: [4, 0, 0, 0, 0x4d] }),
-      { what: "Refused", detail: "as a message" },
+      { what: "Echoed", detail: "one" },
+      { what: "Refused", detail: { why: "a name" } },
+      { what: "Refused", detail: "as text" },
       { what: "Mark", detail: marks },
     ]);
   });
@@ -744,7 +654,6 @@ describe("messages and replies", () => {
       { type: "message", actor: ECHO, kind: "Echoed", data: "not bytes" },
       { type: "up", actor: "actor/other.main" },
       { type: "ended", actor: "actor/other.main", message: "Not this one." },
-      { type: "sent", id: 99, outcome: { ok: true } },
       { type: "newer", actor: ECHO },
       "a string",
       null,
@@ -757,6 +666,167 @@ describe("messages and replies", () => {
       { from: "world", what: "joined", detail: "alice" },
       { from: "echo", what: "Mark", detail: marks },
     ]);
+  });
+});
+
+describe("a command's outcome", () => {
+  test("a refusal rejects send with a jamfox.Refused carrying the game's reason, decoded, as its message when it is a string", async () => {
+    const page = await open();
+    await joined(page);
+    const reasons = [
+      [packed("not your turn"), "not your turn", "not your turn"],
+      [packed({ why: "not now", tries: 2 }), { why: "not now", tries: 2 }],
+      // A unit struct or (), as the SDK writes it, and a reason of no bytes at all.
+      [packed(null), null],
+      [raw([]), null],
+      [packed(""), "", ""],
+      [map([true, "yes"]), { Map: [[true, "yes"]] }],
+      // A reason that does not decode, from an actor that keeps to no SDK, is handed over as its
+      // bytes, so that a refusal always reaches the page as one.
+      [raw([0xc1, 7]), { Uint8Array: [0xc1, 7] }],
+    ];
+    await page.evaluate((count) => {
+      const echo = world.open("echo", "main", noting("echo"));
+      for (let n = 0; n < count; n++) sending("echo", echo, "Move", n);
+    }, reasons.length);
+    await page.hears((heard) => sends(heard).length === reasons.length, "the commands");
+    for (const [at, [bytes]] of reasons.entries()) {
+      await page.say({ type: "sent", id: at + 1, outcome: { ok: false, refused: bytes } });
+    }
+    const seen = await page.until(
+      (seen) => told(seen, "echo").length === reasons.length,
+      "every refusal",
+    );
+    const sentence = "The game refused this command.";
+    assert.deepEqual(
+      told(seen, "echo"),
+      reasons.map(([, reason, message = sentence]) => ({
+        what: "failed",
+        detail: refused(message, reason),
+      })),
+    );
+    // A Refused is an Error, and no SendFailed; a stub it came through plays on.
+    const shape = await page.evaluate(() => {
+      const refusal = new jamfox.Refused({ why: "no" });
+      return {
+        error: refusal instanceof Error,
+        sendFailed: refusal instanceof jamfox.SendFailed,
+        name: refusal.name,
+        message: refusal.message,
+        reason: refusal.reason,
+      };
+    });
+    assert.deepEqual(shape, {
+      error: true,
+      sendFailed: false,
+      name: "Refused",
+      message: sentence,
+      reason: { why: "no" },
+    });
+    await mark(page, "echo", ECHO);
+  });
+
+  test("only the game's refusal is a Refused: a command that did not run rejects with a SendFailed in the outer half's words, and the stub plays on", async () => {
+    const page = await open();
+    await joined(page);
+    // The sentences Jamfox gives for a command the game could not read, one it failed on, and one
+    // that waited for an actor that ended before it ran.
+    const sentences = [
+      "the game could not read this command: no handler for command Fly",
+      "the game failed on this command and did not finish it",
+      "this actor has ended: the key is not one this game takes",
+    ];
+    await page.evaluate((count) => {
+      const echo = world.open("echo", "main", noting("echo"));
+      for (let n = 0; n < count; n++) sending("echo", echo, "Fly", n);
+    }, sentences.length);
+    await page.hears((heard) => sends(heard).length === sentences.length, "the commands");
+    for (const [at, message] of sentences.entries()) {
+      await page.say({ type: "sent", id: at + 1, outcome: { ok: false, message } });
+    }
+    const seen = await page.until(
+      (seen) => told(seen, "echo").length === sentences.length,
+      "every failure",
+    );
+    assert.deepEqual(
+      told(seen, "echo"),
+      sentences.map((message) => ({ what: "failed", detail: failed(message) })),
+    );
+    await mark(page, "echo", ECHO);
+  });
+
+  test("a command whose stub went down and came back is still the one command: it settles once, with its real outcome", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => {
+      sending("echo", world.open("echo", "main", noting("echo")), "Move", "e4");
+    });
+    await page.hears((heard) => sends(heard).length === 1, "the command");
+    // The socket goes and comes back, and the outer half sends the command again itself: the page
+    // says nothing more, and its send waits.
+    await page.say({ type: "down", actor: ECHO });
+    await page.say({ type: "up", actor: ECHO });
+    await mark(page, "echo", ECHO);
+    // The answer to the command sent again carries the game's refusal, from the actor's record of
+    // what it took; a second answer to the same id, which no outer half should give, is passed
+    // over.
+    await page.say({
+      type: "sent",
+      id: 1,
+      outcome: { ok: false, refused: packed("not your turn") },
+    });
+    await page.say({ type: "sent", id: 1, outcome: { ok: true } });
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(
+      told(await page.seen(), "echo").filter(({ what }) => what !== "Mark"),
+      [
+        { what: "connection", detail: "open" },
+        { what: "failed", detail: refused("not your turn", "not your turn") },
+      ],
+    );
+    assert.deepEqual(
+      (await page.heard()).map(({ type }) => type),
+      ["open", "send"],
+    );
+  });
+
+  test("an answer to an id that is not waiting is passed over, and one that is not an object fails its command", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => {
+      sending("echo", world.open("echo", "main", noting("echo")), "Move", 1);
+    });
+    await page.hears((heard) => sends(heard).length === 1, "the command");
+    for (const id of [0, 2, 99, "1", null]) {
+      await page.say({ type: "sent", id, outcome: { ok: false, refused: packed("not this") } });
+    }
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(told(await page.seen(), "echo"), [{ what: "Mark", detail: marks }]);
+    await page.say({ type: "sent", id: 1, outcome: "taken" });
+    const seen = await page.until(has("echo", "failed"), "the command failing");
+    assert.deepEqual(told(seen, "echo").at(-1), {
+      what: "failed",
+      detail: failed(
+        "The page that plays this game answered this command in a way this client cannot read.",
+      ),
+    });
+  });
+
+  test("a command carries no meta, so an outer half that requires one fails every command, saying so", async () => {
+    // An outer half written for a client before this one, which numbered its commands in a meta,
+    // refuses a command without one with this sentence, rather than sending it: a page served
+    // this client by such an outer half sees every send fail, and no command run as if refused.
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => {
+      sending("echo", world.open("echo", "main", noting("echo")), "Move", 1);
+    });
+    const [command] = sends(await page.hears((heard) => sends(heard).length === 1, "a command"));
+    assert.ok(!Object.hasOwn(command, "meta"), JSON.stringify(command));
+    const sentence = "A command's meta is bytes, a Uint8Array.";
+    await page.say({ type: "sent", id: 1, outcome: { ok: false, message: sentence } });
+    const seen = await page.until(has("echo", "failed"), "the command failing");
+    assert.deepEqual(told(seen, "echo"), [{ what: "failed", detail: failed(sentence) }]);
   });
 });
 
@@ -805,6 +875,76 @@ describe("connection and ended", () => {
     assert.deepEqual(await states(), ["open", "reconnecting", "open", "reconnecting", "open"]);
   });
 
+  test("an actor that cannot run is reconnecting after 3 s with why, said again only when why is another, and open once it runs, while its command waits", async () => {
+    const page = await open({ clock: true });
+    await joined(page);
+    await page.evaluate(() => {
+      sending("echo", world.open("echo", "main", noting("echo")), "Move", 1);
+    });
+    await page.hears((heard) => sends(heard).length === 1, "the command");
+    await paused(page);
+    const states = async () =>
+      told(await page.seen(), "echo")
+        .filter(({ what }) => what === "connection")
+        .map(({ detail }) => detail);
+    const cannot = { code: "cannot-start", message: "this actor cannot run just now" };
+    await page.say({ type: "up", actor: ECHO });
+    await page.say({ type: "down", actor: ECHO, why: cannot });
+    await page.clock.runFor(2_999);
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await states(), ["open"]);
+    await page.clock.runFor(1);
+    await relay.eventually(async () => (await states()).length === 2, "reconnecting, with why");
+    // The same trouble said again says nothing; another sentence does, at once, and so does a
+    // code the page may not know; and a `why` that lacks a string for its code or its sentence is
+    // none.
+    await page.say({ type: "down", actor: ECHO, why: cannot });
+    const other = { code: "cannot-start", message: "this actor cannot run just now, again" };
+    await page.say({ type: "down", actor: ECHO, why: other });
+    const newer = { code: "some-later-code", message: "this actor cannot run just now, again" };
+    await page.say({ type: "down", actor: ECHO, why: newer });
+    await page.say({ type: "down", actor: ECHO, why: { code: 7, message: "a sentence" } });
+    await page.say({ type: "down", actor: ECHO, why: { message: "a sentence" } });
+    await page.say({ type: "up", actor: ECHO });
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await states(), [
+      "open",
+      ["reconnecting", cannot],
+      ["reconnecting", other],
+      ["reconnecting", newer],
+      "reconnecting",
+      "open",
+    ]);
+    // The command waited throughout, and settles with what came of it once the actor ran.
+    assert.ok(!has("echo", "failed")(await page.seen()));
+    await page.say({ type: "sent", id: 1, outcome: { ok: true } });
+    await page.until(has("echo", "sent"), "the command settling");
+  });
+
+  test("an actor given up ends its stub, and its waiting command rejects in the outer half's words", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => {
+      sending("echo", world.open("echo", "main", noting("echo")), "Move", 1);
+      world.open("table", "main", noting("table"));
+    });
+    await page.hears((heard) => sends(heard).length === 1, "the command");
+    await page.say({
+      type: "down",
+      actor: ECHO,
+      why: { code: "cannot-start", message: "this actor cannot run just now" },
+    });
+    const message = "this actor could not start, and has been given up";
+    await page.say({ type: "sent", id: 1, outcome: { ok: false, gone: true, message } });
+    await page.say({ type: "ended", actor: ECHO, message });
+    await mark(page, "table", TABLE);
+    // The stub ends as the answer says it is gone, and the outer half's ended after is passed over.
+    assert.deepEqual(told(await page.seen(), "echo"), [
+      { what: "ended", detail: message },
+      { what: "failed", detail: failed(message) },
+    ]);
+  });
+
   test("a stub that ends is told once, is told nothing after, and a send through it rejects in the outer half's words", async () => {
     const page = await open({ clock: true });
     await joined(page);
@@ -824,7 +964,7 @@ describe("connection and ended", () => {
     const seen = await page.until(has("echo", "failed"), "the send failing");
     assert.deepEqual(told(seen, "echo"), [
       { what: "ended", detail: message },
-      { what: "failed", detail: { name: "SendFailed", message, sendFailed: true } },
+      { what: "failed", detail: failed(message) },
     ]);
     // The world plays on.
     await mark(page, "table", TABLE);
@@ -863,11 +1003,8 @@ describe("connection and ended", () => {
       { what: "joined", detail: "alice" },
       { what: "ended", detail: message },
     ]);
-    const failed = (message) => ({
-      what: "failed",
-      detail: { name: "SendFailed", message, sendFailed: true },
-    });
-    assert.deepEqual(told(seen, "echo"), [failed(message), failed(message)]);
+    const rejected = { what: "failed", detail: failed(message) };
+    assert.deepEqual(told(seen, "echo"), [rejected, rejected]);
     assert.deepEqual(told(seen, "table"), []);
     assert.deepEqual(
       (await page.heard()).map(({ type }) => type),
@@ -889,8 +1026,6 @@ describe("connection and ended", () => {
       { what: "joined", detail: "alice" },
       { what: "ended", detail: message },
     ]);
-    assert.deepEqual(told(seen, "echo"), [
-      { what: "failed", detail: { name: "SendFailed", message, sendFailed: true } },
-    ]);
+    assert.deepEqual(told(seen, "echo"), [{ what: "failed", detail: failed(message) }]);
   });
 });

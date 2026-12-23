@@ -37,22 +37,29 @@ const table: jamfox.Stub = world.open("table", jamfox.key([4, 7]), {
     // or reads it with no type given.
     Left: ({ player }) => show(player),
   },
-  replied: ({ id, kind, payload }) => {
-    // A refusal's reason, a sentence from this game's actors.
-    if (kind === "Refused") show(`${id}: ${payload}`);
-  },
-  connection: (state: jamfox.ConnectionState) => {
-    if (state === "reconnecting") show("reconnecting");
+  connection: (state: jamfox.ConnectionState, why?: { code: string; message: string }) => {
+    if (state === "reconnecting") show(why?.code === "cannot-start" ? why.message : "reconnecting");
   },
   ended: ({ message }) => show(message),
 });
 
-async function play(): Promise<number> {
+// A connection handler that takes the state alone is one too.
+world.open("table", "other", { connection: (state) => show(state) });
+
+// A refusal's reason, as this game's actors give it.
+type Why = { why: string; tries: number };
+
+async function play(): Promise<void> {
   const bytes: jamfox.Sendable = new Uint8Array([0, 255]);
   const roll: Roll = { dice: "2d6", seed: 7n, raw: bytes, gone: undefined };
   try {
-    return await table.send("Roll", roll);
+    await table.send("Roll", roll);
   } catch (error) {
+    // A reason is taken as the type the page expects, as a payload is.
+    if (error instanceof jamfox.Refused) {
+      const reason: Why = error.reason;
+      show(`${error.name}: ${error.message}, ${reason.why} after ${reason.tries}`);
+    }
     if (error instanceof jamfox.SendFailed) show(`${error.name}: ${error.message}`);
     throw error;
   } finally {
@@ -61,6 +68,9 @@ async function play(): Promise<number> {
 }
 
 void play();
+
+const refusal: Error = new jamfox.Refused({ why: "no", tries: 1 });
+show(refusal.message);
 
 // What must still fail.
 
@@ -80,8 +90,13 @@ world.open("table", "main", {
 });
 
 world.open("table", "main", {
-  // @ts-expect-error a reply's id is a number
-  replied: ({ id }: { id: string }) => show(id),
+  // @ts-expect-error what came of a command is its send's outcome: there is no `replied`
+  replied: () => {},
+});
+
+world.open("table", "main", {
+  // @ts-expect-error a connection's `why` has a code that is a string, and a sentence
+  connection: (state, why?: { code: number }) => show(`${state} ${why?.code}`),
 });
 
 world.open("table", "main", {
@@ -126,9 +141,12 @@ async function wrong(): Promise<void> {
   const move: Move = { from: "e2", to: "e4" };
   // @ts-expect-error nor, today, a value typed by an interface: declare the type with `type`
   await table.send("Move", move);
-  // @ts-expect-error send resolves with the command's id, a number
-  const id: string = await table.send("Roll", null);
-  show(id);
+  // @ts-expect-error send resolves with nothing: no id reaches the page
+  const id: number = await table.send("Roll", null);
+  show(String(id));
+  // @ts-expect-error a Refused is no SendFailed
+  const failed: jamfox.SendFailed = new jamfox.Refused("no");
+  show(failed.message);
 }
 
 void wrong;

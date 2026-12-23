@@ -4,7 +4,8 @@
 
 declare namespace jamfox {
   // What a stub's `connection` is told: the server has taken the stub, first or again; or it has
-  // been down for a few seconds and is being opened again. Never the same twice in a row.
+  // been down for a few seconds and is being opened again. Never the same twice in a row, unless
+  // the `why` that comes with it is another.
   type ConnectionState = "open" | "reconnecting";
 
   // A value a handler is given, decoded from MessagePack: an integer beyond 2^53 is the nearest
@@ -47,15 +48,15 @@ declare namespace jamfox {
   }
 
   interface OpenOptions {
-    // The actor's messages, by kind, each given its payload decoded, a `Value`; a `Refused` its
-    // reason.
+    // The actor's messages, by kind, each given its payload decoded, a `Value`. Every kind is a
+    // message like any other.
     on?: { [kind: string]: (payload: any) => void };
-    // The actor's reply to one of this page's commands, by the id `send` resolved with. Its payload
-    // is the value the actor sent, a refusal's reason for a `Refused`, or the bytes, a Uint8Array,
-    // when they do not decode.
-    replied?: (reply: { id: number; kind: string; payload: any }) => void;
-    // How the stub is.
-    connection?: (state: ConnectionState) => void;
+    // How the stub is. `why` comes with "reconnecting" when the trouble is the actor's, which
+    // cannot run just now: its `code` says which trouble, "cannot-start" today, and its `message`
+    // is a sentence from Jamfox, to show the player. More codes may be added, so a page treats a
+    // code it does not know as it treats "cannot-start". A stub down for the network, or for an
+    // actor that is only busy, is given none.
+    connection?: (state: ConnectionState, why?: { code: string; message: string }) => void;
     // The stub is closed for good: the game has no such actor, the actor ended, or its world has
     // no room for it.
     ended?: (ended: { message: string }) => void;
@@ -72,15 +73,28 @@ declare namespace jamfox {
 
   // A stub to one of the world's actors.
   interface Stub {
-    // Resolves with the command's id once the actor has handled it, and rejects with a
-    // SendFailed otherwise, or a TypeError for a kind or a value it cannot send.
-    send(kind: string, value?: Sendable): Promise<number>;
-    // Closes the stub; its commands with no reply yet wait for the next `open` of its actor.
+    // Resolves once the actor has taken the command. Rejects with a Refused when the game's code
+    // refused it, with a SendFailed when it did not run, or a TypeError for a kind or a value it
+    // cannot send.
+    send(kind: string, value?: Sendable): Promise<void>;
+    // Closes the stub. A command it had sent settles with what came of it, and one still held by
+    // the client, unsent, rejects with a SendFailed.
     close(): void;
   }
 
-  // Why `send` failed: the game failed on the command, or it was not taken for good, or the game
-  // or the stub ended first, or the page closed the stub. Its message is a sentence.
+  // Why `send` failed when the game's code refused the command. `reason` is the value the game
+  // gave, decoded, a `Value`, or its bytes, a Uint8Array, when they do not decode; typed `any`, as
+  // a handler's payload is. Its message is the reason when that is a string, and a sentence of the
+  // client's otherwise.
+  class Refused extends Error {
+    name: "Refused";
+    reason: any;
+    constructor(reason: Value);
+  }
+
+  // Why `send` failed when the game's code did not refuse the command: the game could not read it
+  // or failed on it, it was not taken for good, the game, the stub or the actor ended first, or the
+  // page closed the stub before it was sent. Its message is a sentence.
   class SendFailed extends Error {
     name: "SendFailed";
     constructor(message: string);

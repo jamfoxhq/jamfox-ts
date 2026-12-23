@@ -12,10 +12,8 @@ const world = jamfox.join({
 const table = world.open("table", "main", {
   // A handler declared elsewhere, which destructures its payload.
   on: { View: draw },
-  replied: ({ kind, payload }) => {
-    if (kind === "Refused") say(payload);
-  },
-  connection: (state) => say(state === "reconnecting" ? "Reconnecting…" : ""),
+  connection: (state, why) =>
+    say(state === "reconnecting" ? (why?.message ?? "Reconnecting…") : ""),
   ended: ({ message }) => say(message),
 });
 
@@ -23,7 +21,8 @@ async function send(kind, payload) {
   try {
     await table.send(kind, payload);
   } catch (failed) {
-    say(failed.message);
+    if (failed instanceof jamfox.Refused) say(failed.reason);
+    else say(failed.message);
   }
 }
 
@@ -52,6 +51,11 @@ world.open("table", "main", {
 world.open("table", "main", {
   // @ts-expect-error no such state
   connection: (state) => state === "closed",
+});
+
+world.open("table", "main", {
+  // @ts-expect-error what came of a command is its send's outcome: there is no `replied`
+  replied: () => {},
 });
 
 // @ts-expect-error a stub has no `post`
