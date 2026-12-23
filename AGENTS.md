@@ -14,6 +14,7 @@ pull request descriptions may all be read by anyone, with nothing else to go on.
   [`jamfoxhq/jamfox-rs`](https://github.com/jamfoxhq/jamfox-rs),
   [`jamfoxhq/jamfox-ts`](https://github.com/jamfoxhq/jamfox-ts),
   [`jamfoxhq/jamfox-cli`](https://github.com/jamfoxhq/jamfox-cli),
+  [`jamfoxhq/docs-kit`](https://github.com/jamfoxhq/docs-kit),
   [`jamfoxhq/chess`](https://github.com/jamfoxhq/chess),
   [`jamfoxhq/frontier`](https://github.com/jamfoxhq/frontier),
   [`jamfoxhq/starter`](https://github.com/jamfoxhq/starter), the docs, and public sources such as
