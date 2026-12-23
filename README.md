@@ -1,5 +1,8 @@
 # The Jamfox browser client
 
+The sources of the client's reference are in [`docs/`](docs). The reference is not online yet, so
+this README is the client's documentation.
+
 A Jamfox game's pages run in the player's browser and reach the game's actors, which run on the
 server, through one script, [`client.js`](client.js). Jamfox serves it at `/_jamfox/client.js`, the
 same under `jamfox serve` and in production, so nothing is installed and a page loads it like this:

@@ -1,0 +1,13 @@
+{
+  "name": "jamfox-client-docs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
+    "jamfox-docs-kit": "git+https://github.com/jamfoxhq/docs-kit.git#c9489c9086de56367d9220bee8f76ed59d7d02cc"
+  }
+}

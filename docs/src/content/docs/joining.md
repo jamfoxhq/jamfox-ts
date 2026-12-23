@@ -1,0 +1,87 @@
+---
+title: Joining a world
+description: "jamfox.join: the options it takes, the World it returns, what joined and the world's ended receive and when, why a page joins once, and what a page outside a frame or after a reload gets."
+---
+
+A page joins its world once, as it loads, with `jamfox.join`. The world it returns opens stubs to
+the world's actors ([Opening an actor](/stubs/)). In the samples, `say` stands for the page's own
+code that shows a sentence to the player.
+
+```js
+let me = null;
+
+const world = jamfox.join({
+  joined: ({ player }) => (me = player), // the id of the player this page plays as
+  ended: ({ message }) => say(message), // the game is over for this page, for good
+});
+```
+
+## jamfox.join(options)
+
+`options` is an object of two handlers. Both are optional, and so is `options`.
+
+| Option   | Called with               | When                                            |
+| -------- | ------------------------- | ----------------------------------------------- |
+| `joined` | `{ player }`, a string    | the page has been told which player it plays as |
+| `ended`  | `{ message }`, a sentence | the world has ended for this page, for good     |
+
+It returns a `World`: a frozen object whose one method is `open`.
+
+`join` throws, and joins nothing:
+
+- a `TypeError` for an option other than `joined` and `ended`, naming it:
+  ``jamfox: join takes no `joind`; it takes joined and ended``. A page written for a client with
+  other options fails as it loads, rather than waiting for a handler that is never called;
+- a `TypeError` for a `joined` or `ended` that is given and is not a function;
+- an `Error` when the page has called `join` already:
+  `jamfox: this page has joined its world already; join once, as it loads`.
+
+No handler is called while `join` runs, or before the code that called it has finished running. So
+a page can open its stubs after `join` returns without missing anything.
+
+## joined
+
+`joined` is called with `{ player }`, the id of the player this page plays as. It is the id the
+world's actors know this player by, so the page can find its own player in what an actor sends. A
+player's id is 1 to 64 of `A-Z`, `a-z`, `0-9`, `-` and `_`, and never changes; treat it as opaque
+([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#what-an-actor-knows-about-a-player)).
+It is all the page learns about the player: to show handles, the actor sends them
+([Writing the page](https://docs.jamfox.com/guides/writing-the-page/#showing-who-is-who)).
+
+## ended
+
+The world's `ended` is called once, with `{ message }`, a sentence to show the player, when the
+world has ended for this page for good. After it:
+
+- no other handler of the world or of any of its stubs is called, not even a stub's own `ended`;
+- every command still waiting for an answer rejects with a `jamfox.SendFailed` whose message is
+  this sentence, and so does every `send` after;
+- `open` still returns stubs, which send nothing, and whose `send` rejects with this sentence.
+
+[Connection and endings](/connection-and-endings/#the-worlds-end) says what ends a world.
+
+## Join once
+
+`join` takes every handler at once, and a page joins once, as it loads. Call it at the top of the
+page's script, not after an `await`. A second `join` throws, even after the world has ended.
+
+## A page outside a frame
+
+A game's page runs in a frame inside the page that plays it, which holds its connection
+([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#the-sandboxed-frame)). A
+page that is not in a frame, such as one opened at its own address, cannot join. `join` still
+returns a world, sends nothing, never calls `joined`, and calls `ended` with this sentence:
+
+> This is a game's page, which plays inside the page that holds its connection: open the game from
+> its link, or under jamfox serve, from its address.
+
+A page in some other frame than the one that plays it asks that frame to join, and waits. If
+nothing answers, no handler is ever called.
+
+## Reloading and other pages
+
+Each document joins for itself. A page that reloads, or goes to another of the game's pages, is a
+new document, whose client knows nothing of the last one's stubs or commands, and numbers its
+commands from 1 again ([Sending commands](/sending/#the-id)). When a document goes away for good,
+the client tells the page around it that it is leaving. A document the browser keeps to show again
+when the player goes back does not say it is leaving.
