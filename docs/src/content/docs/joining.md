@@ -83,7 +83,7 @@ nothing answers, no handler is ever called.
 ## Reloading and other pages
 
 Each document joins for itself. A page that reloads, or goes to another of the game's pages, is a
-new document, whose client knows nothing of the last one's stubs or commands, and numbers its
-commands from 1 again ([Sending commands](/sending/#the-id)). When a document goes away for good,
+new document, whose client knows nothing of the last one's stubs or commands, nor of what came of
+them ([Sending commands](/sending/)). When a document goes away for good,
 the client tells the page around it that it is leaving. A document the browser keeps to show again
 when the player goes back does not say it is leaving.

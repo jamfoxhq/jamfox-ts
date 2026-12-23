@@ -51,23 +51,20 @@ function kept(said) {
   );
 }
 
-// Says `message` to the document that joined last, each field given as `{ bytes }` sent as a
-// Uint8Array of its own, transferred.
+// Says `message` to the document that joined last, each field given as `{ bytes }`, at any depth,
+// sent as a Uint8Array of its own, transferred: a command's answer carries a refusal's reason so,
+// inside its outcome.
 globalThis.say = (message) => {
-  if (message === null || typeof message !== "object") {
-    port.postMessage(message);
-    return;
-  }
   const moved = [];
-  const said = Object.fromEntries(
-    Object.entries(message).map(([name, value]) => {
-      if (value === null || typeof value !== "object" || !Array.isArray(value.bytes)) {
-        return [name, value];
-      }
+  const said = (value) => {
+    if (value === null || typeof value !== "object") return value;
+    if (Array.isArray(value.bytes)) {
       const bytes = new Uint8Array(value.bytes);
       moved.push(bytes.buffer);
-      return [name, bytes];
-    }),
-  );
-  port.postMessage(said, moved);
+      return bytes;
+    }
+    if (Array.isArray(value)) return value.map(said);
+    return Object.fromEntries(Object.entries(value).map(([name, member]) => [name, said(member)]));
+  };
+  port.postMessage(said(message), moved);
 };

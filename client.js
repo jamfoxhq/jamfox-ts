@@ -10,53 +10,42 @@
 //                                              // whose key is `main`; jamfox.key([4, 7]) writes
 //                                              // a key its type writes as JSON
 //     on: { Board: (board) => draw(board) }, // the actor's message kinds, decoded
-//     replied: ({ id, kind, payload }) => …, // the actor's reply to one of this page's commands
-//     connection: (state) => …,              // "open", or "reconnecting", for this stub
+//     connection: (state, why) => …,         // "open", or "reconnecting", for this stub, with
+//                                            // `why` when the trouble is the actor's
 //     ended: ({ message }) => …,             // for good, with a sentence saying why
 //   });
 //
-//   // Resolves with the command's id once the actor has handled it; rejects with a
-//   // jamfox.SendFailed otherwise.
-//   const id = await match.send("Move", { from: "e2", to: "e4" });
+//   // Resolves once the actor has taken the command; rejects with a jamfox.Refused, carrying the
+//   // game's reason, when the game's code refused it, and with a jamfox.SendFailed otherwise.
+//   await match.send("Move", { from: "e2", to: "e4" });
 //   match.close();
 //
 // A page reaches an actor of its world only through a stub to it, which `open` opens, waking the
 // actor or making it, and the actor hears the player arrive. Opening a stub the page holds gives it
-// back as it is, its handlers unchanged. `close` closes it, and the actor hears the player leave;
-// the commands it had sent with no reply yet wait for the next `open`. The platform may close a
-// stub for now, when its actor cannot run just now or is too busy to take a command, and opens it
-// again by itself after a wait, reporting it "reconnecting" meanwhile.
+// back as it is, its handlers unchanged. `close` closes it, and the actor hears the player leave; a
+// command it had sent still settles with what came of it. The platform may close a stub for now,
+// when its actor is too busy to take a command, and opens it again by itself after a wait; and it
+// says when an actor cannot run just now, and again when it runs. Either way the stub is down,
+// reported "reconnecting" once it has stayed down a while, with `why` when the trouble is the
+// actor's: a fixed `code`, "cannot-start" today, and the server's sentence as its `message`.
 //
-// Each command this page sends carries its id as its meta, which the actor echoes in whatever it
-// sends as a reply to that command; so a message that comes back with one of this page's ids is a
-// reply, and goes to its stub's `replied` with that id, and any other message goes to its kind's
-// handler in its stub's `on`. A reply's `payload` is the value the actor sent, or its bytes when
-// they do not decode, so a reply always reaches the page. An actor built with the jamfox SDK
-// replies to a command it refuses with a reply of kind "Refused", which names the command's kind
-// beside the reason, so that an actor refused by another can say what was refused; a page knows its
-// own commands by their ids, so its payload here is the reason alone: a string for a sentence and
-// an object for a struct, though it can be any value, null among them.
+// What came of a command is the outcome of its `send`, and nothing else: the outer page answers
+// each command the page sends, by an id the two halves alone know, with whether the actor took it,
+// the game's code refused it, with the reason's bytes, or it did not run, with a sentence. A
+// message an actor sends is a message, whatever its kind: none answers a command.
 //
 // Payloads are MessagePack both ways, as the jamfox SDK writes and reads them (MessagePack, below):
-// a message is decoded into plain values before its handler sees it, and `send` encodes the value
-// it is given, which must be plain data. The game has handled a command it refused as much as one it carried out, and `send`
-// resolved for both, so that reply is the page's one sign that the command did nothing. A reply
-// that comes to a stub that gave no `replied` is dropped, never handed to `on`: whether a message
-// is a reply is what was sent, not which callbacks a page has.
-//
-// An id is this document's: a game's page that loads again starts counting afresh. So the meta
-// holds a tag chosen at random as the document loads, then the id, and only a reply that carries
-// this document's tag is taken as one; a reply to a command an earlier document sent, which may
-// arrive after this one has joined, goes to `on` as any message that is no reply of this page's.
+// a message is decoded into plain values before its handler sees it, a refusal's reason before
+// `send` rejects with it, and `send` encodes the value it is given, which must be plain data.
 //
 // A game's page runs in a frame sandboxed to an origin of its own, with no cookies and no storage,
 // inside the page that plays it: the site's, or `jamfox serve`'s. That outer page holds the
 // connection to the world, and whatever proves who the player is, and relays everything between the
 // world and this page by postMessage. So this page never holds anything that proves who the player
-// is, and never reaches a server itself. A payload and a meta cross the relay as bytes, as the
-// actor wrote them or will read them, in both directions; that a payload is MessagePack, and a meta
-// an id, is this half's to say, so a client for another encoding is another of this file, and
-// nothing of the outer page's changes.
+// is, and never reaches a server itself. A payload crosses the relay as bytes in both directions,
+// and a refusal's reason towards the page, as the actor wrote them or will read them; that they
+// are MessagePack is this half's to say, so a client for another encoding is another of this file,
+// and nothing of the outer page's changes.
 //
 // A stub says what it handles up front, in one object, because a handler added after an await
 // could miss what arrived first. A page joins once, as it loads.
@@ -76,28 +65,37 @@
   // The most stubs a page may hold at once.
   const STUB_LIMIT = 16;
 
-  // A command's meta: this document's tag, then the command's id, each four bytes, big-endian.
-  const META_LENGTH = 8;
-  const TAG = crypto.getRandomValues(new Uint32Array(1))[0];
-
   const encoder = new TextEncoder();
   const utf8 = new TextDecoder("utf-8", { fatal: true });
 
   let joining = false;
 
-  // Why `send` failed: the game failed on the command, or it was not taken, for a reason that would
-  // hold however often it was sent, or the game or the stub ended first, or the page closed the
-  // stub. A command the game failed on changed nothing, since only a timer's handler commits part
-  // way; whether to try it again is the player's to say. Its message is the server's sentence, or
-  // the client's. A connection that goes, or an actor too busy to take a
-  // command just now, is no failure: the command is kept, and sent again by itself once the stub is
-  // open again, under the number it went with, which the game runs once however often it comes, and
-  // `send` settles once the game has handled it. Not called "refused", which is the word for the
-  // game's own refusal of a command it was given.
+  // Why `send` failed when the game's own code did not refuse the command: the game could not read
+  // it, or failed on it, or it was not taken, for a reason that would hold however often it was
+  // sent, or the game, the stub or the actor ended first, or the page closed the stub before it was
+  // sent. A command that failed changed nothing, since only a timer's handler commits part way;
+  // whether to try it again is the player's to say. Its message is the server's sentence, or the
+  // client's. A connection that goes, an actor too busy to take a command just now, or one that
+  // cannot run just now, is no failure: the command is kept, and sent again by itself once the stub
+  // is open again, under the number it went with, which the game runs once however often it comes,
+  // and `send` settles with what came of it.
   class SendFailed extends Error {
     constructor(message) {
       super(message);
       this.name = "SendFailed";
+    }
+  }
+
+  // Why `send` failed when the game's own code refused the command: `reason` is the value the game
+  // gave, decoded, or its bytes when they do not decode, so that a refusal always reaches the page.
+  // Its message is the reason when that is a string, so that a page that shows every failure's
+  // message shows a refusal's too. A sibling of SendFailed rather than a kind of it, since the one
+  // is the game's answer and the other says the game gave none.
+  class Refused extends Error {
+    constructor(reason) {
+      super(typeof reason === "string" ? reason : "The game refused this command.");
+      this.name = "Refused";
+      this.reason = reason;
     }
   }
 
@@ -126,9 +124,8 @@
         joined({ player });
       },
       message: (actor, kind, bytes) => stubs.get(actor)?.message(kind, bytes),
-      replied: (actor, id, kind, bytes) => stubs.get(actor)?.replied(id, kind, bytes),
       up: (actor) => stubs.get(actor)?.up(),
-      down: (actor) => stubs.get(actor)?.down(),
+      down: (actor, why) => stubs.get(actor)?.down(why),
       stubEnded: (actor, message) => stubs.get(actor)?.end(message),
       ended: end,
     };
@@ -173,7 +170,7 @@
     }
 
     // A stub to `actor`, with the handlers the page gave it.
-    function made(actor, { on = {}, replied, connection, ended: stubEnded }) {
+    function made(actor, { on = {}, connection, ended: stubEnded }) {
       if (typeof on !== "object" || on === null) {
         throw new TypeError("jamfox: `on` maps each message kind to the function that handles it");
       }
@@ -184,12 +181,24 @@
       }
       // Set once the stub has ended for good, or the page has closed it.
       let gone = null;
+      // The state and the actor's trouble last reported, and the trouble the stub is down for now:
+      // the outer page's code and sentence when it is the actor's, and undefined when it is the
+      // network's.
       let reported = null;
+      let trouble;
       let waiting;
-      const report = (state) => {
-        if (reported === state) return;
-        reported = state;
-        if (connection) connection(state);
+      const report = (state, why) => {
+        if (
+          reported !== null &&
+          reported.state === state &&
+          reported.code === why?.code &&
+          reported.message === why?.message
+        )
+          return;
+        reported = { state, code: why?.code, message: why?.message };
+        if (!connection) return;
+        if (why === undefined) connection(state);
+        else connection(state, why);
       };
       const stop = () => {
         clearTimeout(waiting);
@@ -200,26 +209,28 @@
           if (over || gone || !Object.hasOwn(on, kind)) return;
           let payload;
           try {
-            payload = decode(kind === REFUSED ? reasonOf(bytes) : bytes);
+            payload = decode(bytes);
           } catch (error) {
             console.error(`jamfox: a ${kind} message does not decode, so it was skipped:`, error);
             return;
           }
           on[kind](payload);
         },
-        replied(id, kind, bytes) {
-          if (over || gone || !replied) return;
-          replied({ id, kind, payload: valueOf(kind, bytes) });
-        },
         up() {
           if (over || gone) return;
           stop();
           report("open");
         },
-        // Said again for each socket that does not open, which leaves the wait where it began.
-        down() {
-          if (over || gone || waiting !== undefined) return;
-          waiting = setTimeout(() => report("reconnecting"), PATIENCE_MS);
+        // Said again for each socket that does not open, which leaves the wait where it began, and
+        // for each time the actor cannot run, the latest trouble being the one reported. A stub
+        // reported reconnecting already is reported again only when the trouble is another.
+        down(why) {
+          if (over || gone) return;
+          trouble = why;
+          if (reported?.state === "reconnecting") report("reconnecting", trouble);
+          else if (waiting === undefined) {
+            waiting = setTimeout(() => report("reconnecting", trouble), PATIENCE_MS);
+          }
         },
         end(message) {
           if (over || gone) return;
@@ -237,8 +248,9 @@
         if (over) throw new SendFailed(over.message);
         if (gone) throw new SendFailed(gone.message);
         const body = encode(value === undefined ? null : value);
-        const { id, outcome } = await transport.send(actor, kind, body);
-        if (outcome.ok) return id;
+        const outcome = await transport.send(actor, kind, body);
+        if (outcome.ok) return;
+        if (outcome.refused instanceof Uint8Array) throw new Refused(reasonOf(outcome.refused));
         if (outcome.final) end(outcome.message);
         else if (outcome.gone) stub.end(outcome.message);
         throw new SendFailed(outcome.message);
@@ -257,35 +269,14 @@
     return Object.freeze({ open });
   }
 
-  // The kind a refusal comes back as.
-  const REFUSED = "Refused";
-
-  // A reply's payload, from its bytes: the value they hold, a refusal's reason for a refusal, or
-  // else the bytes themselves, so that a reply always reaches the page.
-  function valueOf(kind, bytes) {
+  // A refusal's reason, from its bytes: the value they hold, or else the bytes themselves, so that
+  // a refusal always reaches the page as one.
+  function reasonOf(bytes) {
     try {
-      return decode(kind === REFUSED ? reasonOf(bytes) : bytes);
+      return decode(bytes);
     } catch {
       return bytes;
     }
-  }
-
-  // A refusal's reason, from the payload every jamfox SDK writes: the refused kind and the reason,
-  // each after its length, four bytes little-endian. The kind is for an actor; a page knows its
-  // commands by their ids. What follows the reason is passed over, as a field a later SDK appends
-  // would be.
-  function reasonOf(bytes) {
-    const read = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let at = 0;
-    const field = () => {
-      if (at + 4 > bytes.length) throw new Error("a refusal is cut short");
-      const length = read.getUint32(at, true);
-      if (at + 4 + length > bytes.length) throw new Error("a refusal is cut short");
-      at += 4 + length;
-      return bytes.subarray(at - length, at);
-    };
-    field();
-    return field();
   }
 
   // MessagePack (msgpack.org), as the jamfox SDK writes and reads a game's values.
@@ -614,7 +605,7 @@
   // still passing an option a client before this one took would otherwise join, and never hear
   // what it waits for.
   const JOIN = ["joined", "ended"];
-  const OPEN = ["on", "replied", "connection", "ended"];
+  const OPEN = ["on", "connection", "ended"];
 
   function checked(options, names, call) {
     const given = options || {};
@@ -651,9 +642,9 @@
 
   // The outer page, over a port of this document's own, which it hands over as it asks to join. It
   // is told who it plays as before anything else; then what each actor the page holds a stub to
-  // sends, and how each stub is; and each command it sends, with its id as its meta, is answered
-  // with what came of it. The ask goes to whatever holds the frame, since the frame's origin is
-  // opaque, and holds nothing a game should not see. Everything after goes by the port, which only
+  // sends, and how each stub is; and each command it sends, under an id of this document's, is
+  // answered once with what came of it. The ask goes to whatever holds the frame, since the
+  // frame's origin is opaque, and holds nothing a game should not see. Everything after goes by the port, which only
   // the page holding the other end answers on, which reads a command only once it has the ask, and
   // which closes it once another document in the frame joins or this one leaves: so a game that
   // loads again, or goes to another of its pages, hears nothing meant for the document before it.
@@ -672,19 +663,17 @@
         case "joined":
           listener?.joined(String(said.player));
           break;
-        case "message": {
+        case "message":
           if (!(said.data instanceof Uint8Array)) break;
-          const actor = String(said.actor);
-          const id = replyTo(said.meta);
-          if (id === null) listener?.message(actor, String(said.kind), said.data);
-          else listener?.replied(actor, id, String(said.kind), said.data);
+          listener?.message(String(said.actor), String(said.kind), said.data);
           break;
-        }
         case "up":
           listener?.up(String(said.actor));
           break;
+        // With `why` when the actor cannot run just now, and without when the stub is down for the
+        // network, or the actor is busy.
         case "down":
-          listener?.down(String(said.actor));
+          listener?.down(String(said.actor), troubleOf(said.why));
           break;
         case "ended":
           // For one stub when it names an actor, and for the whole game when it names none.
@@ -694,25 +683,18 @@
             listener?.ended(String(said.message));
           }
           break;
+        // Each command is answered once; an answer to an id that is not waiting, one answered
+        // already or never sent, is passed over.
         case "sent": {
           const answered = answers.get(said.id);
+          if (answered === undefined) break;
           answers.delete(said.id);
-          answered?.(said.outcome);
+          const outcome = said.outcome;
+          answered(outcome !== null && typeof outcome === "object" ? outcome : UNREADABLE);
           break;
         }
       }
     };
-
-    // The id of the command this document sent that a message with `meta` replies to, or null
-    // when it replies to none: one that carries this document's tag, and an id it has given out.
-    // A reply can come only once its command was sent, by which time the count includes it.
-    function replyTo(meta) {
-      if (!(meta instanceof Uint8Array) || meta.length !== META_LENGTH) return null;
-      const read = new DataView(meta.buffer, meta.byteOffset, meta.byteLength);
-      const id = read.getUint32(4);
-      if (read.getUint32(0) !== TAG || id < 1 || id > sent) return null;
-      return id;
-    }
 
     return {
       join(listening) {
@@ -730,21 +712,14 @@
       open(actor) {
         if (!closed) port.postMessage({ type: "open", actor });
       },
-      // Resolves with the command's id and what came of it. `body`'s bytes, and the meta's, are
-      // handed over rather than copied: they are nobody else's.
+      // Resolves with what came of the command. `body`'s bytes are handed over rather than
+      // copied: they are nobody else's.
       send(actor, kind, body) {
         sent += 1;
         const id = sent;
-        const meta = new Uint8Array(META_LENGTH);
-        const write = new DataView(meta.buffer);
-        write.setUint32(0, TAG);
-        write.setUint32(4, id);
         return new Promise((answered) => {
-          answers.set(id, (outcome) => answered({ id, outcome }));
-          port.postMessage({ type: "send", id, actor, kind, body, meta }, [
-            body.buffer,
-            meta.buffer,
-          ]);
+          answers.set(id, answered);
+          port.postMessage({ type: "send", id, actor, kind, body }, [body.buffer]);
         });
       },
       // Closes the stub to `actor`.
@@ -760,6 +735,22 @@
         answers.clear();
       },
     };
+  }
+
+  // An answer that is not an object, which no outer page sends: a failure, so that the command's
+  // `send` settles all the same.
+  const UNREADABLE = Object.freeze({
+    ok: false,
+    message:
+      "The page that plays this game answered this command in a way this client cannot read.",
+  });
+
+  // The actor's trouble, as the outer page says it: an object of this client's own holding its
+  // code and its sentence, or undefined when it has no string for either.
+  function troubleOf(why) {
+    if (why === null || typeof why !== "object") return undefined;
+    if (typeof why.code !== "string" || typeof why.message !== "string") return undefined;
+    return Object.freeze({ code: why.code, message: why.message });
   }
 
   // What a key is on the wire.
@@ -807,5 +798,5 @@
     return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
   }
 
-  globalThis.jamfox = Object.freeze({ join, key, SendFailed });
+  globalThis.jamfox = Object.freeze({ join, key, SendFailed, Refused });
 })();

@@ -67,9 +67,6 @@ const world = jamfox.join({
 });
 const table = world.open("table", "main", {
   on: { View: draw }, // the actor's messages, by kind; a kind with no handler here is dropped
-  replied: ({ kind, payload }) => {
-    if (kind === "Refused") say(payload); // a command the actor refused, and why
-  },
   connection: (state) => say(state === "reconnecting" ? "Reconnecting…" : ""),
   ended: ({ message }) => say(message), // this actor is gone for good
 });
@@ -79,13 +76,15 @@ for (const button of document.querySelectorAll("[data-hand]")) {
   button.addEventListener("click", () => send("Throw", { hand }));
 }
 
-// Settles once the actor has handled the command; what came of it arrives as a View.
+// Resolves once the actor has taken the command, whose effect arrives as a View. Rejects with a
+// jamfox.Refused when the actor refused it, whose message is its reason, and with a
+// jamfox.SendFailed, a sentence, when it did not run.
 async function send(kind, payload) {
   say("");
   try {
     await table.send(kind, payload);
   } catch (failed) {
-    say(failed.message); // a sentence for the player
+    say(failed.message); // why, for the player
   }
 }
 
@@ -109,9 +108,9 @@ The starter's own page draws much more of the view; its actor's code says what a
   nothing frames.
 - [Opening an actor](/stubs/): `world.open`, actor types and keys, `jamfox.key`, the options a stub
   takes, how many stubs a page holds, and `stub.close`.
-- [Sending commands](/sending/): `stub.send`, what it resolves with, when it rejects, and
-  `jamfox.SendFailed`.
-- [Receiving messages](/receiving/): `on`, `replied` and refusals.
+- [Sending commands](/sending/): `stub.send`, when it resolves, when it rejects, the game's
+  refusals as `jamfox.Refused`, and `jamfox.SendFailed`.
+- [Receiving messages](/receiving/): `on`, by kind.
 - [Values](/values/): what `send` takes and what handlers get.
 - [Connection and endings](/connection-and-endings/): the `connection` states and their timing,
   and what ends a stub or the world.

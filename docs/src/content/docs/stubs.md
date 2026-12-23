@@ -1,6 +1,6 @@
 ---
 title: Opening an actor
-description: "world.open: an actor's type and key and the rules the client checks, jamfox.key for keys written as JSON, the four handlers a stub takes, opening the same actor twice, the 16 stubs a page holds, and stub.close."
+description: "world.open: an actor's type and key and the rules the client checks, jamfox.key for keys written as JSON, the three handlers a stub takes, opening the same actor twice, the 16 stubs a page holds, and stub.close."
 ---
 
 A page reaches an actor through a **stub**, which `world.open` opens to the world's actor of a type
@@ -14,10 +14,8 @@ const world = jamfox.join({ ended: ({ message }) => say(message) });
 
 const table = world.open("table", "main", {
   on: { View: draw }, // the actor's messages, by kind
-  replied: ({ kind, payload }) => {
-    if (kind === "Refused") say(payload); // the actor refused one of this page's commands
-  },
-  connection: (state) => say(state === "reconnecting" ? "Reconnecting…" : ""),
+  connection: (state, why) =>
+    say(state === "reconnecting" ? (why?.message ?? "Reconnecting…") : ""),
   ended: ({ message }) => say(message), // this actor is gone for good
 });
 ```
@@ -83,21 +81,22 @@ const region = world.open("region", jamfox.key([4, 7])); // the key "WzQsN10"
 
 ### The options
 
-`options` is an object of four handlers. All are optional, and so is `options`.
+`options` is an object of three handlers. All are optional, and so is `options`.
 
-| Option       | Called with                           | When                                                   |
-| ------------ | ------------------------------------- | ------------------------------------------------------ |
-| `on`         | an object mapping a kind to a handler | the actor sends a message of that kind                 |
-| `replied`    | `{ id, kind, payload }`               | the actor replies to one of this page's commands       |
-| `connection` | `"open"` or `"reconnecting"`          | the server has taken the stub, or it has been down 3 s |
-| `ended`      | `{ message }`, a sentence             | the stub has ended, for good                           |
+| Option       | Called with                                                            | When                                                   |
+| ------------ | ---------------------------------------------------------------------- | ------------------------------------------------------ |
+| `on`         | an object mapping a kind to a handler                                  | the actor sends a message of that kind                 |
+| `connection` | `"open"` or `"reconnecting"`, and `{ message }` for an actor's trouble | the server has taken the stub, or it has been down 3 s |
+| `ended`      | `{ message }`, a sentence                                              | the stub has ended, for good                           |
 
-[Receiving messages](/receiving/) covers `on` and `replied`, and
-[Connection and endings](/connection-and-endings/) covers `connection` and `ended`.
+[Receiving messages](/receiving/) covers `on`, and
+[Connection and endings](/connection-and-endings/) covers `connection` and `ended`. What came of a
+command is the outcome of its `send` ([Sending commands](/sending/)).
 
 - An option with any other name is a `TypeError` that names it:
-  ``jamfox: open takes no `onn`; it takes on, replied, connection and ended``.
-- `replied`, `connection` and `ended`, when given, must be functions. `on` must be an object, and
+  ``jamfox: open takes no `onn`; it takes on, connection and ended``. So a page that gives
+  `replied`, an option of releases before 0.2.0, throws as it opens the stub.
+- `connection` and `ended`, when given, must be functions. `on` must be an object, and
   each of its members a function; a member that is not is a `TypeError` naming its kind.
 - No handler is called while `open` runs.
 
@@ -158,16 +157,14 @@ Closes the stub, and the actor hears the player leave at once
   `This stub has been closed.`;
 - `open` of the same actor opens a new stub, with the options given then.
 
-`close` does not fail the commands the stub sent that have no answer yet:
+`close` settles the commands the stub sent that have no answer yet:
 
-- a command the server had already taken is still answered, and its `send` settles as usual;
-- a command the client was still holding, because 16 of the stub's commands were already waiting
-  for answers or the stub was down, waits for the page to open the same actor again. It is sent
-  then, and its `send` settles once that actor has handled it. If the page never opens the actor
-  again, that `send` never settles.
-
-A reply to any of them goes to the stub the page holds to that actor when it arrives, if any
-([Receiving messages](/receiving/#replies)).
+- a command the client had sent to the server settles with what came of it, as if the stub were
+  open: it resolves once the actor has taken it, or rejects with a `jamfox.Refused` or a
+  `jamfox.SendFailed`;
+- a command the client was still holding, unsent, because 16 of the stub's commands were already
+  waiting for answers or the stub was down, rejects at once with a `jamfox.SendFailed` whose
+  message is `This stub has been closed.`, and is never sent.
 
 Closing a stub that is closed already, or has ended, or whose world has ended, does nothing.
 
