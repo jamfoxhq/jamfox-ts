@@ -66,10 +66,12 @@ for good. The guide gives these sentences:
 After it:
 
 - none of the stub's handlers is called again;
-- the stub's `send` rejects with a `jamfox.SendFailed` carrying this sentence;
+- every command still waiting on the stub rejects with a `jamfox.SendFailed` carrying this
+  sentence, and so does every later `send` through it;
 - the stub no longer counts toward the page's 16 ([Opening an actor](/stubs/#how-many-stubs));
-- `open` of the same actor returns a new stub, which ends at once with the same sentence, for as
-  long as the page stays loaded ([Opening an actor](/stubs/#opening-the-same-actor-again)).
+- `open` of the same actor asks afresh, with the options given then: for an actor that ended, it
+  reaches the new actor made under its key, and none of the ended stub's commands is sent to it
+  ([Opening an actor](/stubs/#opening-the-same-actor-again)).
 
 A stub the page closes does not end: its `ended` is not called ([Opening an actor](/stubs/#stubclose)).
 

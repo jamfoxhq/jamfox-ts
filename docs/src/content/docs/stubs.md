@@ -110,11 +110,37 @@ While the page holds a stub to an actor, `open` of the same type and key returns
 The options passed are not used, and not checked: the stub keeps the handlers it was opened with.
 To change them, close the stub and open it again.
 
-An actor whose stub ended stays ended for this page. Every later `open` of the same type and key
-returns a new stub that ends at once with the same sentence, such as "this actor has ended", even
-after the key has a new actor, for as long as the page stays loaded. Other players' pages reach the
-new actor. So a game that plays again after a match keeps the same actor and resets it, rather than
-ending it and opening its key again.
+A stub that has ended is no longer held, and a later `open` of the same type and key asks afresh,
+with the options given then. For an actor that ended itself, it reaches the new actor made under
+that key ([Actors and worlds](https://docs.jamfox.com/concepts/actors-and-worlds/#how-an-actor-ends)).
+The stub is taken at once, so `connection` says `open`, and the new actor hears the player arrive
+once the ended one has been deleted: normally a fraction of a second later, and longer while the
+ended actor is still owed answers by other actors. The commands that were waiting on the ended stub
+were rejected when it ended ([Connection and endings](/connection-and-endings/#a-stubs-end)), and
+none of them is sent to the new actor.
+
+So a game that offers to play again after a match can keep the same actor and reset it, open a new
+actor under a new key, or open the same key again once the stub has ended. Here a button opens it
+again:
+
+```js
+const world = jamfox.join();
+const again = document.getElementById("again");
+
+function sit() {
+  again.hidden = true;
+  world.open("table", "main", {
+    on: { View: draw },
+    ended: ({ message }) => {
+      say(message);
+      again.hidden = false; // the next open reaches the actor made in this one's place
+    },
+  });
+}
+
+again.addEventListener("click", sit);
+sit();
+```
 
 ### How many stubs
 
