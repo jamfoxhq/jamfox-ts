@@ -1,5 +1,6 @@
 # ci.sh, on every push to main and every pull request: Node and Playwright's Chromium for the
-# client's tests, and the runner's own Rust for the crate.
+# client's tests, the reference's samples and its build, and the runner's own Rust for the crate.
+# Read-only and with no secrets, so a pull request from a fork runs it as it is.
 name: ci
 
 on:
