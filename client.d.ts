@@ -9,7 +9,10 @@ declare namespace jamfox {
 
   // A value a handler is given, decoded from MessagePack: an integer beyond 2^53 is the nearest
   // double, bytes are a Uint8Array, and a map is an object when every key is a string or a number,
-  // and a Map otherwise.
+  // and a Map otherwise. Handlers are given it typed `any`, not `Value`: the client cannot know
+  // which shape an actor sends, the page does, so a handler may take its payload as the type it
+  // expects, `(view: View) => …` in TypeScript or `({ you, seats }) => …` in JavaScript, without a
+  // cast. Nothing checks that the actor sent that shape.
   type Value =
     | null
     | boolean
@@ -22,7 +25,9 @@ declare namespace jamfox {
 
   // A value `send` takes: plain data. A member that is undefined is left out, and an element that
   // is undefined is null. Anything else, such as a Date, a Map or a class instance, makes `send`
-  // reject with a TypeError.
+  // reject with a TypeError. A value whose type is an interface is not taken, since TypeScript
+  // gives an interface no index signature: declare a command's type with `type` rather than
+  // `interface`.
   type Sendable =
     | null
     | undefined
@@ -42,12 +47,13 @@ declare namespace jamfox {
   }
 
   interface OpenOptions {
-    // The actor's messages, by kind, each given its payload decoded; a `Refused` its reason.
-    on?: { [kind: string]: (payload: Value) => void };
+    // The actor's messages, by kind, each given its payload decoded, a `Value`; a `Refused` its
+    // reason.
+    on?: { [kind: string]: (payload: any) => void };
     // The actor's reply to one of this page's commands, by the id `send` resolved with. Its payload
-    // is the value the actor sent, a refusal's reason for a `Refused`, or the bytes when they do
-    // not decode.
-    replied?: (reply: { id: number; kind: string; payload: Value }) => void;
+    // is the value the actor sent, a refusal's reason for a `Refused`, or the bytes, a Uint8Array,
+    // when they do not decode.
+    replied?: (reply: { id: number; kind: string; payload: any }) => void;
     // How the stub is.
     connection?: (state: ConnectionState) => void;
     // The stub is closed for good: the game has no such actor, the actor ended, or its world has
