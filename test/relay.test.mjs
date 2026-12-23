@@ -1,6 +1,6 @@
 // client.js on its own, in a real browser, against a stand-in for the outer half that speaks the
 // relay, as the platform specifies it, saying only what each case has it say. What is tested is
-// what the README promises a game's page, as far as it is client.js's to keep: what the page is
+// what the reference promises a game's page, as far as it is client.js's to keep: what the page is
 // told and when, what it asks the outer half for, how it numbers its commands and settles each
 // with what came of it, what it makes of MessagePack both ways, and when it stops for good. What the outer half
 // does with a stub or a command, sending it on a socket and sending it again, is the outer half's,

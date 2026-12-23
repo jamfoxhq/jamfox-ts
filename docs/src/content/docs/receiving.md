@@ -26,6 +26,9 @@ function chatted(chat) {
 
 `on` maps each kind to its handler, which is called with the message's payload, decoded into plain
 values ([Values](/values/)). Every kind is handled alike: `Refused` is a kind like any other.
+Any kind an actor picks is safe: the client looks a kind up only among `on`'s own members, so a
+kind named like a member every object inherits, such as `toString` or `constructor`, reaches no
+handler unless `on` has a member of its own of that name.
 Handlers are called one at a time, in the order the messages arrive, and an actor's messages reach
 a page in the order it sent them
 ([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#messages-to-players)).
