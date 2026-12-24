@@ -15,8 +15,6 @@ pull request descriptions may all be read by anyone, with nothing else to go on.
   [`jamfoxhq/jamfox-ts`](https://github.com/jamfoxhq/jamfox-ts),
   [`jamfoxhq/jamfox-cli`](https://github.com/jamfoxhq/jamfox-cli),
   [`jamfoxhq/docs-kit`](https://github.com/jamfoxhq/docs-kit),
-  [`jamfoxhq/chess`](https://github.com/jamfoxhq/chess),
-  [`jamfoxhq/frontier`](https://github.com/jamfoxhq/frontier),
   [`jamfoxhq/starter`](https://github.com/jamfoxhq/starter), the docs, and public sources such as
   published specifications, crates and npm packages.
 - Don't name, link to, quote or describe any other repository, document, issue or pull request,
