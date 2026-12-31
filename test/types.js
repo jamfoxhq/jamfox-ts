@@ -6,6 +6,7 @@
 /// <reference path="../client.d.ts" />
 
 const world = jamfox.join({
+  joined: ({ player, profile }) => say(`${profile.handle} (${player})`),
   ended: ({ message }) => say(message),
 });
 

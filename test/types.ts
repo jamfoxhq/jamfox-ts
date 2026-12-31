@@ -19,7 +19,7 @@ function draw(scene: Scene): void {
 }
 
 const world: jamfox.World = jamfox.join({
-  joined: ({ player }) => show(player),
+  joined: ({ player, profile }) => show(`${profile.handle} (${player})`),
   ended: ({ message }) => show(message),
 });
 
@@ -113,6 +113,15 @@ jamfox.join({
   // @ts-expect-error an option join does not take
   open: () => {},
 });
+
+jamfox.join({
+  // @ts-expect-error a handle is a string
+  joined: ({ profile }) => Math.abs(profile.handle),
+});
+
+// A page can name the type of a profile it keeps.
+const kept: jamfox.Profile = { handle: "ada" };
+show(kept.handle);
 
 // @ts-expect-error a type is a string
 world.open(7, "main");

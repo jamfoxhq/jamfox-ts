@@ -40,9 +40,19 @@ declare namespace jamfox {
     | readonly Sendable[]
     | { readonly [member: string]: Sendable };
 
+  // What the page is told of the player it plays as: their profile, as the game's actors are told
+  // it when the player connects. More members may be added.
+  interface Profile {
+    // The player's handle: the public name they are known by, on Jamfox and in every game, which
+    // is theirs alone on the platform and which they may change. It is what a page shows where it
+    // would otherwise show their id. Its shape: 1 to 40 bytes, each a lowercase ASCII letter, a
+    // digit or a hyphen, the first a letter or a digit. `jamfox serve` gives whatever it is told.
+    handle: string;
+  }
+
   interface JoinOptions {
-    // Who this page plays as, before anything else.
-    joined?: (joined: { player: string }) => void;
+    // Who this page plays as, before anything else: the player's id and their profile.
+    joined?: (joined: { player: string; profile: Profile }) => void;
     // The game is over, for good, with a sentence for the player.
     ended?: (ended: { message: string }) => void;
   }

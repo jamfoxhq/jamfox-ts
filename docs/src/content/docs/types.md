@@ -46,7 +46,7 @@ shows a sentence to the player.
 
 ```ts
 const joining: jamfox.JoinOptions = {
-  joined: ({ player }) => console.log(`playing as ${player}`),
+  joined: ({ player, profile }) => console.log(`playing as ${profile.handle}, ${player}`),
   ended: ({ message }) => say(message),
 };
 const world: jamfox.World = jamfox.join(joining);
@@ -91,8 +91,11 @@ void play({ from: "e2", to: "e4" });
   ([Opening an actor](/stubs/)).
 - **`interface jamfox.Stub`** has `send(kind: string, value?: Sendable): Promise<void>` and
   `close(): void` ([Sending commands](/sending/), [stub.close](/stubs/#stubclose)).
-- **`interface jamfox.JoinOptions`** has `joined?: (joined: { player: string }) => void` and
+- **`interface jamfox.JoinOptions`** has
+  `joined?: (joined: { player: string; profile: Profile }) => void` and
   `ended?: (ended: { message: string }) => void`.
+- **`interface jamfox.Profile`** has `handle: string`, the player's handle; more members may be
+  added ([Joining a world](/joining/#joined)).
 - **`interface jamfox.OpenOptions`** has `on?: { [kind: string]: (payload: any) => void }`,
   `connection?: (state: ConnectionState, why?: { code: string; message: string }) => void` and
   `ended?: (ended: { message: string }) => void`. A payload is typed `any`, and so is a
