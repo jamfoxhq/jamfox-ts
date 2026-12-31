@@ -12,7 +12,7 @@ page installs nothing and loads it with a plain script tag before its own script
 the declarations are the package `jamfox`, installed from this repository by the release's tag:
 
 ```sh
-npm install --save-dev github:jamfoxhq/jamfox-ts#v0.2.0
+npm install --save-dev github:jamfoxhq/jamfox-ts#v0.3.0
 ```
 
 ## An example
