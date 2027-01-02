@@ -51,9 +51,11 @@ declare namespace jamfox {
   }
 
   interface JoinOptions {
-    // Who this page plays as, before anything else: the player's id and their profile. It may be
-    // called again, with the same id and the profile as it is then, when the page's connection is
-    // made again after the player changed their profile; so it does nothing that must happen once.
+    // Who this page plays as, before any message from an actor: the player's id and their profile.
+    // It may be called again, with the same id and the profile as it is then, when the page's
+    // connection is made again, normally because the profile changed; so it does nothing that must
+    // happen once. A stub's `connection` and the world's `ended` can be called before it, or
+    // without it.
     joined?: (joined: { player: string; profile: Profile }) => void;
     // The game is over, for good, with a sentence for the player.
     ended?: (ended: { message: string }) => void;

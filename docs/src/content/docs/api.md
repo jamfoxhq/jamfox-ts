@@ -22,7 +22,7 @@ Every name `client.js` gives a page, and every type `client.d.ts` declares.
 
 | Name         | Given to      | Called with                             | When                                                                                                                                   |
 | ------------ | ------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `joined`     | `jamfox.join` | `{ player, profile }`                   | The page learns which player it plays as, and their profile; again if it changed. ([Joining a world](/joining/#joined))                |
+| `joined`     | `jamfox.join` | `{ player, profile }`                   | The page learns which player it plays as, and their profile; it can come again. ([Joining a world](/joining/#joined))                  |
 | `ended`      | `jamfox.join` | `{ message }`                           | The world has ended for the page, for good. ([Joining a world](/joining/#ended))                                                       |
 | `on[kind]`   | `world.open`  | the payload                             | The actor sends a message of that kind. ([Receiving messages](/receiving/#on))                                                         |
 | `connection` | `world.open`  | `"open"` or `"reconnecting"`, and `why` | The stub is taken, or has been down 3 s; `why` for an actor's trouble. ([Connection and endings](/connection-and-endings/#connection)) |

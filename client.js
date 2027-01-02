@@ -3,8 +3,8 @@
 // either.
 //
 //   const world = jamfox.join({
-//     joined: ({ player, profile }) => …,    // who this page plays as, before anything else;
-//                                            // and again, on reconnecting, for a changed profile
+//     joined: ({ player, profile }) => …,    // who this page plays as, before any actor's
+//                                            // message; it can come again, on reconnecting
 //     ended: ({ message }) => …,             // for good, with a sentence for the player
 //   });
 //   const match = world.open("match", "main", { // a stub to the world's actor of type `match`
@@ -644,16 +644,16 @@
   }
 
   // The outer page, over a port of this document's own, which it hands over as it asks to join. It
-  // is told who it plays as, with the player's document, before anything else, and may be told
-  // again, with the document as it is then; then what each actor the page holds a stub to sends,
-  // and how each stub is; and each command it sends, under an id of this document's, is answered
-  // once with what came of it. A message of a type this half has no word for is passed over, so an
-  // outer page that says more than this client knows breaks no game's page. The ask goes to
-  // whatever holds the frame, since the frame's origin is opaque, and holds nothing a game should
-  // not see. Everything after goes by the port, which only the page holding the other end answers
-  // on, which reads a command only once it has the ask, and which closes it once another document
-  // in the frame joins or this one leaves: so a game that loads again, or goes to another of its
-  // pages, hears nothing meant for the document before it.
+  // is told who it plays as, with the player's document, before anything an actor sends, and may
+  // be told again, with the document as it is then; it is told what each actor the page holds a
+  // stub to sends, and how each stub is; and each command it sends, under an id of this
+  // document's, is answered once with what came of it. A message of a type this half has no word
+  // for is passed over, so an outer page that says more than this client knows breaks no game's
+  // page. The ask goes to whatever holds the frame, since the frame's origin is opaque, and holds
+  // nothing a game should not see. Everything after goes by the port, which only the page holding
+  // the other end answers on, which reads a command only once it has the ask, and which closes it
+  // once another document in the frame joins or this one leaves: so a game that loads again, or
+  // goes to another of its pages, hears nothing meant for the document before it.
   function relayed(outer) {
     const { port1: port, port2: theirs } = new MessageChannel();
     const answers = new Map();
