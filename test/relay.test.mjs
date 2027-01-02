@@ -121,6 +121,29 @@ describe("joining", () => {
     assert.deepEqual(await page.heard(), []);
   });
 
+  test("joined can come again: a second one reaches the handler with its profile, and the page's stubs play on", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => world.open("echo", "main", noting("echo")));
+    await mark(page, "echo", ECHO);
+    await page.say({
+      type: "joined",
+      player: "alice",
+      document: { profile: { handle: "countess" } },
+    });
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await page.seen(), [
+      { from: "world", what: "joined", detail: JOINED },
+      { from: "echo", what: "Mark", detail: marks - 1 },
+      {
+        from: "world",
+        what: "joined",
+        detail: { player: "alice", profile: { handle: "countess" } },
+      },
+      { from: "echo", what: "Mark", detail: marks },
+    ]);
+  });
+
   test("a page joins once, and join takes only the handlers it names", async () => {
     const page = await open();
     const thrown = await page.evaluate(() => {
@@ -654,7 +677,7 @@ describe("messages", () => {
     ]);
   });
 
-  test("what the page holds no stub or handler for is passed over, as is what the relay has no word for", async () => {
+  test("what the page holds no stub or handler for is passed over, as is what is no relay message", async () => {
     const page = await open();
     await joined(page);
     await page.evaluate(() => world.open("echo", "main", noting("echo", ["Echoed"])));
@@ -664,7 +687,6 @@ describe("messages", () => {
       { type: "message", actor: ECHO, kind: "Echoed", data: "not bytes" },
       { type: "up", actor: "actor/other.main" },
       { type: "ended", actor: "actor/other.main", message: "Not this one." },
-      { type: "newer", actor: ECHO },
       "a string",
       null,
       42,
@@ -676,6 +698,27 @@ describe("messages", () => {
       { from: "world", what: "joined", detail: JOINED },
       { from: "echo", what: "Mark", detail: marks },
     ]);
+  });
+
+  // So that an outer half that says more than this client knows of breaks no page built on it.
+  test("a relay message of a type this client does not know is passed over, and the next one is heard", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => world.open("echo", "main", noting("echo")));
+    // Of both shapes the relay's messages have: one about the world, with the player's document
+    // as `joined` has it, and one about a stub.
+    for (const said of [
+      { type: "newer", player: "alice", document: { profile: { handle: "countess" } } },
+      { type: "newer", actor: ECHO, message: "About this stub." },
+    ]) {
+      await page.say(said);
+    }
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await page.seen(), [
+      { from: "world", what: "joined", detail: JOINED },
+      { from: "echo", what: "Mark", detail: marks },
+    ]);
+    assert.deepEqual(await page.heard(), [{ type: "open", actor: ECHO }]);
   });
 });
 
