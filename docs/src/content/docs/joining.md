@@ -1,6 +1,6 @@
 ---
 title: Joining a world
-description: "jamfox.join: the options it takes, the World it returns, what joined and the world's ended receive and when, why a page joins once, and what a page outside a frame or after a reload gets."
+description: "jamfox.join: the options it takes, the World it returns, what joined (the player's id and profile) and the world's ended receive and when, why joined can run again, why a page joins once, and what a page outside a frame or after a reload gets."
 ---
 
 A page joins its world once, as it loads, with `jamfox.join`. The world it returns opens stubs to
@@ -11,7 +11,11 @@ code that shows a sentence to the player.
 let me = null;
 
 const world = jamfox.join({
-  joined: ({ player }) => (me = player), // the id of the player this page plays as
+  // the id of the player this page plays as, and their profile
+  joined: ({ player, profile }) => {
+    me = player;
+    say(`Playing as ${profile.handle}`);
+  },
   ended: ({ message }) => say(message), // the game is over for this page, for good
 });
 ```
@@ -20,10 +24,10 @@ const world = jamfox.join({
 
 `options` is an object of two handlers. Both are optional, and so is `options`.
 
-| Option   | Called with               | When                                            |
-| -------- | ------------------------- | ----------------------------------------------- |
-| `joined` | `{ player }`, a string    | the page has been told which player it plays as |
-| `ended`  | `{ message }`, a sentence | the world has ended for this page, for good     |
+| Option   | Called with                                     | When                                                                                |
+| -------- | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `joined` | `{ player, profile }`, a string and a `Profile` | the page has been told which player it plays as, and possibly again on reconnecting |
+| `ended`  | `{ message }`, a sentence                       | the world has ended for this page, for good                                         |
 
 It returns a `World`: a frozen object whose one method is `open`.
 
@@ -41,13 +45,40 @@ a page can open its stubs after `join` returns without missing anything.
 
 ## joined
 
-`joined` is called with `{ player }`, the id of the player this page plays as. It is the id the
-world's actors know this player by, so the page can find its own player in what an actor sends. A
-player's id is 1 to 64 of `A-Z`, `a-z`, `0-9`, `-` and `_`, and never changes; treat it as opaque
+`joined` is called with `{ player, profile }`.
+
+`player` is the id of the player this page plays as. It is the id the world's actors know this
+player by, so the page can find its own player in what an actor sends. A player's id is 1 to 64 of
+`A-Z`, `a-z`, `0-9`, `-` and `_`, and never changes; treat it as opaque
 ([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#what-an-actor-knows-about-a-player)).
 Under `jamfox serve` it is the name in the address, `?player=alice`, which must be of that form: a
 page opened with any other ends, saying `a player is 1 to 64 of A-Z, a-z, 0-9, '-' and '_'`.
-It is all the page learns about the player: to show handles, the actor sends them
+
+`profile` is what the player shows of themselves, a `jamfox.Profile`, the same profile the game's
+actors are told when the player connects. Today it has one member, `handle`: the player's public
+name on Jamfox, 1 to 40 bytes, each a lowercase ASCII letter, a digit or a hyphen, the first a
+letter or a digit. A player may change their handle, so a page shows it but finds the player by
+their id. More members may be added. Under `jamfox serve`, the handle is the player's id unless
+`jamfox serve --players` gives them another.
+
+`joined` is called before any message from an actor reaches the page, and it can be called again.
+The page learns its player's profile as it was when its connection to the world was made. The
+profile does not change while that connection lasts: a player who changes their handle keeps the
+old one in a game they are playing. When the connection is made again, `joined` can be called again,
+with the same `player` and the profile as it is then, before anything the new connection brings from
+an actor. That happens when the profile has changed since the page was last told; each actor the
+page holds a stub to hears the player arrive again, with the new profile, too
+([Players and pages](https://docs.jamfox.com/concepts/players-and-pages/#connecting)). A handler
+does not rely on the profile being different from the last. Other handlers can run before `joined`,
+or without it ever running: a stub that cannot be taken at first says `reconnecting`, and a page
+whose player may not play hears the world's `ended` and never `joined`; so a `connection` or
+`ended` handler does not count on knowing the player. A `joined` handler shows what it is given,
+and does nothing that must happen only once: a timer it starts there is started again, so start one
+as the page loads, beside `join`. Opening a stub there is safe, since opening a stub the page holds
+gives it back as it is ([Opening the same actor again](/stubs/#opening-the-same-actor-again)).
+
+That is all the page learns about its own player, and it learns nothing of the others: to show
+their handles, the actor sends them
 ([Writing the page](https://docs.jamfox.com/guides/writing-the-page/#showing-who-is-who)).
 
 ## ended

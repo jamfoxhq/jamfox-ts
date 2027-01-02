@@ -67,15 +67,20 @@ const isDeep = (a, b) => {
   }
 };
 
+// The player every test's page plays as, with their document as the outer half gives it, and what
+// the page's `joined` is given of it.
+const ALICE = { player: "alice", document: { profile: { handle: "ada" } } };
+const JOINED = { player: "alice", profile: { handle: "ada" } };
+
 // Joins, has the stand-in say who the page plays as, and waits until the page has been told: the
 // `joins`th document in the frame to join.
-async function joined(page, player = "alice", joins = 1) {
+async function joined(page, joins = 1) {
   await page.evaluate(() => {
     globalThis.world = joinNoting();
   });
   await relay.eventually(async () => (await page.joins()).length === joins, "the join");
-  await page.say({ type: "joined", player });
-  await page.until(has("world", "joined", player), "the page being told who it plays as");
+  await page.say({ type: "joined", ...ALICE });
+  await page.until(has("world", "joined", JOINED), "the page being told who it plays as");
 }
 
 // Says a Mark to the stub the page calls `name`, to `actor`, and waits for it: whatever the
@@ -91,7 +96,7 @@ async function mark(page, name, actor) {
 const paused = (page) => page.clock.pauseAt(Date.now() + 10_000);
 
 describe("joining", () => {
-  test("a page joins by posting one join with a port of its own, and is told who it plays as", async () => {
+  test("a page joins by posting one join with a port of its own, and is told who it plays as and their profile", async () => {
     const page = await open();
     const before = await page.evaluate(() => {
       globalThis.world = joinNoting();
@@ -104,11 +109,39 @@ describe("joining", () => {
       return joins.length > 0 && joins;
     }, "the join");
     assert.deepEqual(joins, [{ said: { jamfox: { type: "join" } }, ports: 1 }]);
-    await page.say({ type: "joined", player: "alice" });
+    // A section of the document this client does not name is not given to the page.
+    await page.say({
+      type: "joined",
+      player: "alice",
+      document: { profile: { handle: "ada" }, friends: { ids: ["bob"] } },
+    });
     const seen = await page.until((seen) => seen.length > 0, "the page being told");
-    assert.deepEqual(seen, [{ from: "world", what: "joined", detail: "alice" }]);
+    assert.deepEqual(seen, [{ from: "world", what: "joined", detail: JOINED }]);
     assert.deepEqual(await page.posted(), []);
     assert.deepEqual(await page.heard(), []);
+  });
+
+  test("joined can come again: a second one reaches the handler with its profile, and the page's stubs play on", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => world.open("echo", "main", noting("echo")));
+    await mark(page, "echo", ECHO);
+    await page.say({
+      type: "joined",
+      player: "alice",
+      document: { profile: { handle: "countess" } },
+    });
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await page.seen(), [
+      { from: "world", what: "joined", detail: JOINED },
+      { from: "echo", what: "Mark", detail: marks - 1 },
+      {
+        from: "world",
+        what: "joined",
+        detail: { player: "alice", profile: { handle: "countess" } },
+      },
+      { from: "echo", what: "Mark", detail: marks },
+    ]);
   });
 
   test("a page joins once, and join takes only the handlers it names", async () => {
@@ -371,7 +404,7 @@ describe("send", () => {
   test("another document numbers its commands from 1 again", async () => {
     const page = await open();
     for (const joins of [1, 2]) {
-      await joined(page, "alice", joins);
+      await joined(page, joins);
       await page.evaluate(() => sending("echo", world.open("echo", "main"), "Echo", null));
       const heard = await page.hears((heard) => sends(heard).length === joins, "the command");
       assert.equal(sends(heard).at(-1).id, 1);
@@ -644,7 +677,7 @@ describe("messages", () => {
     ]);
   });
 
-  test("what the page holds no stub or handler for is passed over, as is what the relay has no word for", async () => {
+  test("what the page holds no stub or handler for is passed over, as is what is no relay message", async () => {
     const page = await open();
     await joined(page);
     await page.evaluate(() => world.open("echo", "main", noting("echo", ["Echoed"])));
@@ -654,7 +687,6 @@ describe("messages", () => {
       { type: "message", actor: ECHO, kind: "Echoed", data: "not bytes" },
       { type: "up", actor: "actor/other.main" },
       { type: "ended", actor: "actor/other.main", message: "Not this one." },
-      { type: "newer", actor: ECHO },
       "a string",
       null,
       42,
@@ -663,9 +695,30 @@ describe("messages", () => {
     }
     await mark(page, "echo", ECHO);
     assert.deepEqual(await page.seen(), [
-      { from: "world", what: "joined", detail: "alice" },
+      { from: "world", what: "joined", detail: JOINED },
       { from: "echo", what: "Mark", detail: marks },
     ]);
+  });
+
+  // So that an outer half that says more than this client knows of breaks no page built on it.
+  test("a relay message of a type this client does not know is passed over, and the next one is heard", async () => {
+    const page = await open();
+    await joined(page);
+    await page.evaluate(() => world.open("echo", "main", noting("echo")));
+    // Of both shapes the relay's messages have: one about the world, with the player's document
+    // as `joined` has it, and one about a stub.
+    for (const said of [
+      { type: "newer", player: "alice", document: { profile: { handle: "countess" } } },
+      { type: "newer", actor: ECHO, message: "About this stub." },
+    ]) {
+      await page.say(said);
+    }
+    await mark(page, "echo", ECHO);
+    assert.deepEqual(await page.seen(), [
+      { from: "world", what: "joined", detail: JOINED },
+      { from: "echo", what: "Mark", detail: marks },
+    ]);
+    assert.deepEqual(await page.heard(), [{ type: "open", actor: ECHO }]);
   });
 });
 
@@ -968,7 +1021,7 @@ describe("connection and ended", () => {
     ]);
     // The world plays on.
     await mark(page, "table", TABLE);
-    assert.deepEqual(told(await page.seen(), "world"), [{ what: "joined", detail: "alice" }]);
+    assert.deepEqual(told(await page.seen(), "world"), [{ what: "joined", detail: JOINED }]);
     assert.deepEqual(sends(await page.heard()), []);
   });
 
@@ -1000,7 +1053,7 @@ describe("connection and ended", () => {
     await new Promise((later) => setTimeout(later, 200));
     const seen = await page.seen();
     assert.deepEqual(told(seen, "world"), [
-      { what: "joined", detail: "alice" },
+      { what: "joined", detail: JOINED },
       { what: "ended", detail: message },
     ]);
     const rejected = { what: "failed", detail: failed(message) };
@@ -1023,7 +1076,7 @@ describe("connection and ended", () => {
     await page.say({ type: "sent", id: 1, outcome: { ok: false, final: true, message } });
     const seen = await page.until(has("echo", "failed"), "the command failing");
     assert.deepEqual(told(seen, "world"), [
-      { what: "joined", detail: "alice" },
+      { what: "joined", detail: JOINED },
       { what: "ended", detail: message },
     ]);
     assert.deepEqual(told(seen, "echo"), [{ what: "failed", detail: failed(message) }]);

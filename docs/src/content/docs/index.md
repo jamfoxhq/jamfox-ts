@@ -104,8 +104,8 @@ The starter's own page draws much more of the view; its actor's code says what a
 
 ## The pages of this reference
 
-- [Joining a world](/joining/): `jamfox.join`, `joined` and the world's `ended`, and a page that
-  nothing frames.
+- [Joining a world](/joining/): `jamfox.join`, `joined` with the player's id and profile, and the
+  world's `ended`, and a page that nothing frames.
 - [Opening an actor](/stubs/): `world.open`, actor types and keys, `jamfox.key`, the options a stub
   takes, how many stubs a page holds, and `stub.close`.
 - [Sending commands](/sending/): `stub.send`, when it resolves, when it rejects, the game's

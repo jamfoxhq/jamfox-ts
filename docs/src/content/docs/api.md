@@ -22,7 +22,7 @@ Every name `client.js` gives a page, and every type `client.d.ts` declares.
 
 | Name         | Given to      | Called with                             | When                                                                                                                                   |
 | ------------ | ------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `joined`     | `jamfox.join` | `{ player }`                            | The page learns which player it plays as. ([Joining a world](/joining/#joined))                                                        |
+| `joined`     | `jamfox.join` | `{ player, profile }`                   | The page learns which player it plays as, and their profile; it can come again. ([Joining a world](/joining/#joined))                  |
 | `ended`      | `jamfox.join` | `{ message }`                           | The world has ended for the page, for good. ([Joining a world](/joining/#ended))                                                       |
 | `on[kind]`   | `world.open`  | the payload                             | The actor sends a message of that kind. ([Receiving messages](/receiving/#on))                                                         |
 | `connection` | `world.open`  | `"open"` or `"reconnecting"`, and `why` | The stub is taken, or has been down 3 s; `why` for an actor's trouble. ([Connection and endings](/connection-and-endings/#connection)) |
@@ -35,6 +35,7 @@ Every name `client.js` gives a page, and every type `client.d.ts` declares.
 | `jamfox.World`           | What `join` returns: `open`. ([Types](/types/#the-declarations))                              |
 | `jamfox.Stub`            | What `open` returns: `send` and `close`. ([Types](/types/#the-declarations))                  |
 | `jamfox.JoinOptions`     | The options of `join`: `joined` and `ended`. ([Types](/types/#the-declarations))              |
+| `jamfox.Profile`         | What `joined` is told of the player: their `handle`. ([Joining a world](/joining/#joined))    |
 | `jamfox.OpenOptions`     | The options of `open`: `on`, `connection` and `ended`. ([Types](/types/#the-declarations))    |
 | `jamfox.ConnectionState` | `"open"` or `"reconnecting"`. ([Connection and endings](/connection-and-endings/#connection)) |
 | `jamfox.Value`           | What a handler is given, decoded from MessagePack. ([Values](/values/#what-a-handler-gets))   |

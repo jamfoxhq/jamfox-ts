@@ -25,7 +25,7 @@ function carried(value) {
 // Joins, noting what the world says as "world".
 globalThis.joinNoting = () =>
   jamfox.join({
-    joined: ({ player }) => note("world", "joined", player),
+    joined: (joined) => note("world", "joined", joined),
     ended: ({ message }) => note("world", "ended", message),
   });
 
